@@ -1,0 +1,44 @@
+# Compila a partir do próprio repositório clonado:
+#   cd packaging/arch && makepkg -si
+pkgname=rustclipper
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Screen recorder with instant replay'
+arch=('x86_64')
+url='https://github.com/FreezaMotoqueiro/RustiClipper'
+license=('MIT')
+depends=('gstreamer' 'gst-plugins-base-libs' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad'
+         'gst-plugin-pipewire' 'pipewire' 'glib2' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon'
+         'hicolor-icon-theme')
+makedepends=('cargo' 'pkgconf')
+optdepends=('gst-plugin-va: codificação por hardware em GPUs AMD e Intel (VA-API)'
+            'mesa: driver VA-API das Radeon'
+            'gst-plugins-ugly: H.264 pela CPU (x264)'
+            'gst-libav: decodificadores adicionais'
+            'xdg-desktop-portal-kde: captura e atalhos no Plasma com Wayland'
+            'xdg-desktop-portal-gnome: captura no GNOME com Wayland')
+options=('!lto' '!debug')
+source=()
+
+_repo() { realpath "$startdir/../.."; }
+
+prepare() {
+  cd "$(_repo)"
+  cargo fetch --locked --target x86_64-unknown-linux-gnu
+}
+
+build() {
+  cd "$(_repo)"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo build --frozen --release -p rustclipper-app
+}
+
+check() {
+  cd "$(_repo)"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo test --frozen --release -p rustclipper-core
+}
+
+package() {
+  "$(_repo)/packaging/linux/install.sh" "$srcdir/target/release/rustclipper" "$pkgdir"
+}
