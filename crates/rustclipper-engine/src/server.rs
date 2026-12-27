@@ -43,7 +43,8 @@ pub fn run(dirs: AppDirs) -> Result<()> {
             match conn {
                 Ok(s) => {
                     let (tx, shared) = (tx.clone(), shared.clone());
-                    let r = std::thread::Builder::new().name("client".into()).spawn(move || serve(s, tx, shared));
+                    let r =
+                        std::thread::Builder::new().name("client".into()).spawn(move || serve(s, tx, shared));
                     if let Err(e) = r {
                         tracing::error!("cliente recusado: {e}");
                     }

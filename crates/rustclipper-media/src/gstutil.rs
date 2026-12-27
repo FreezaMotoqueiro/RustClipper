@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 pub fn init() -> Result<()> {
     static DONE: OnceLock<Result<(), String>> = OnceLock::new();
     DONE.get_or_init(|| {
-        if let Some(dir) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf()))
-        {
+        if let Some(dir) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf())) {
             let bundled = dir.join("gstreamer-1.0");
             if bundled.is_dir() && std::env::var_os("GST_PLUGIN_SYSTEM_PATH_1_0").is_none() {
                 // SAFETY: executado uma única vez, no começo de `main`, antes
@@ -55,8 +54,7 @@ pub fn clock_now() -> i64 {
 
 pub fn launch(desc: &str) -> Result<gst::Pipeline> {
     tracing::debug!(pipeline = desc, "criando pipeline");
-    let parsed =
-        gst::parse::launch(desc).with_context(|| format!("pipeline inválido: {desc}"))?;
+    let parsed = gst::parse::launch(desc).with_context(|| format!("pipeline inválido: {desc}"))?;
     match parsed.downcast::<gst::Pipeline>() {
         Ok(p) => Ok(p),
         // Uma descrição com um único elemento devolve o próprio elemento.
@@ -69,9 +67,7 @@ pub fn launch(desc: &str) -> Result<gst::Pipeline> {
 }
 
 pub fn child<T: IsA<gst::Element>>(bin: &impl IsA<gst::Bin>, name: &str) -> Result<T> {
-    bin.by_name(name)
-        .and_then(|e| e.downcast::<T>().ok())
-        .with_context(|| format!("elemento {name} ausente"))
+    bin.by_name(name).and_then(|e| e.downcast::<T>().ok()).with_context(|| format!("elemento {name} ausente"))
 }
 
 /// Define uma propriedade apenas se ela existir e aceitar o valor. Cada

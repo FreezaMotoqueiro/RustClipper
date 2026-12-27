@@ -69,25 +69,24 @@ impl Palette {
     }
 }
 
-fn dist(a: &[u8], c: [i32; 3]) -> i32 {
+fn dist(a: &[u8; 3], c: [i32; 3]) -> i32 {
     let d = [a[0] as i32 - c[0], a[1] as i32 - c[1], a[2] as i32 - c[2]];
     // Pesos próximos da sensibilidade do olho a cada canal.
     3 * d[0] * d[0] + 6 * d[1] * d[1] + d[2] * d[2]
 }
 
 fn nearest(rgb: &[u8], c: [i32; 3]) -> u8 {
-    rgb.chunks_exact(3).enumerate().min_by_key(|(_, p)| dist(p, c)).map_or(0, |(i, _)| i as u8)
+    rgb.as_chunks::<3>().0.iter().enumerate().min_by_key(|(_, p)| dist(p, c)).map_or(0, |(i, _)| i as u8)
 }
 
 /// Seleção gulosa das cores mais distantes entre si.
 fn spread(rgb: &[u8], n: usize) -> Vec<u8> {
     let all: Vec<[i32; 3]> =
-        rgb.chunks_exact(3).map(|p| [p[0] as i32, p[1] as i32, p[2] as i32]).collect();
+        rgb.as_chunks::<3>().0.iter().map(|p| [p[0] as i32, p[1] as i32, p[2] as i32]).collect();
     let mut out: Vec<u8> = rgb[..3].to_vec();
     while out.len() / 3 < n.min(all.len()) {
-        let next = all
-            .iter()
-            .max_by_key(|c| out.chunks_exact(3).map(|p| dist(p, **c)).min().unwrap_or(0));
+        let next =
+            all.iter().max_by_key(|c| out.as_chunks::<3>().0.iter().map(|p| dist(p, **c)).min().unwrap_or(0));
         let Some(c) = next else { break };
         out.extend(c.iter().map(|v| *v as u8));
     }
@@ -101,8 +100,12 @@ fn quantize(f: &Frame, p: &Palette, dither: Dither) -> Vec<u8> {
     let mut out = vec![0u8; w * h];
     match dither {
         Dither::None | Dither::Bayer => {
-            for (i, px) in f.rgba.chunks_exact(4).enumerate() {
-                let d = if dither == Dither::Bayer { (BAYER[i / w % 4][i % w % 4] * 2 - 15) * 16 / 32 } else { 0 };
+            for (i, px) in f.rgba.as_chunks::<4>().0.iter().enumerate() {
+                let d = if dither == Dither::Bayer {
+                    (BAYER[i / w % 4][i % w % 4] * 2 - 15) * 16 / 32
+                } else {
+                    0
+                };
                 out[i] = p.index([px[0] as i32 + d, px[1] as i32 + d, px[2] as i32 + d]);
             }
         }
@@ -113,7 +116,8 @@ fn quantize(f: &Frame, p: &Palette, dither: Dither) -> Vec<u8> {
                 for x in 0..w {
                     let i = y * w + x;
                     let px = &f.rgba[i * 4..];
-                    let c: [i32; 3] = std::array::from_fn(|k| (px[k] as i32 + cur[x + 1][k] / 16).clamp(0, 255));
+                    let c: [i32; 3] =
+                        std::array::from_fn(|k| (px[k] as i32 + cur[x + 1][k] / 16).clamp(0, 255));
                     let idx = p.index(c);
                     out[i] = idx;
                     let chosen = &p.rgb[idx as usize * 3..];
@@ -144,7 +148,7 @@ fn sample_palette(input: &Path, ranges: &[Range], o: &GifOptions, cancel: &Cance
     let small = GifOptions { width: o.width.min(320), fps, ..o.clone() };
     decode_ranges_rgba(input, ranges, &small, cancel, |f| {
         if samples.len() < 8_000_000 {
-            samples.extend(f.rgba.chunks_exact(4).step_by(3).flatten());
+            samples.extend(f.rgba.as_chunks::<4>().0.iter().step_by(3).flatten());
         }
         Ok(true)
     })?;
@@ -213,9 +217,16 @@ fn encode(
     Ok(n)
 }
 
-pub fn export(input: &Path, ranges: &[Range], o: &GifOptions, out: &Path, cancel: &Cancel, progress: Progress) -> Result<()> {
+pub fn export(
+    input: &Path,
+    ranges: &[Range],
+    o: &GifOptions,
+    out: &Path,
+    cancel: &Cancel,
+    progress: Progress,
+) -> Result<()> {
     let file = BufWriter::new(File::create(out)?);
-    encode(input, ranges, o, file, None, cancel, |p| progress(p))?;
+    encode(input, ranges, o, file, None, cancel, progress)?;
     Ok(())
 }
 

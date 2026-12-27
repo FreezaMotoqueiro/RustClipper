@@ -77,7 +77,14 @@ impl Export {
             fps: None,
             volume: 1.0,
             tracks: vec![true; info.audio.len()],
-            gif: GifOptions { width: 640, fps: 20, colors: 256, looped: true, dither: Dither::Bayer, crop: None },
+            gif: GifOptions {
+                width: 640,
+                fps: 20,
+                colors: 256,
+                looped: true,
+                dither: Dither::Bayer,
+                crop: None,
+            },
             file: format!("{stem}_{}", tr("export.suffix")),
             folder: None,
             running: None,
@@ -88,15 +95,21 @@ impl Export {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, core: &mut Core, item: &Item, info: &MediaInfo, kept: &[Range], crop: &mut Option<Area>) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        core: &mut Core,
+        item: &Item,
+        info: &MediaInfo,
+        kept: &[Range],
+        crop: &mut Option<Area>,
+    ) {
         self.poll(core, ui.ctx());
         ui.label(theme::bold(tr("export.title"), 15.0));
         ui.horizontal(|ui| {
-            for (k, label) in [
-                (Kind::Fast, tr("export.fast")),
-                (Kind::Precise, tr("export.precise")),
-                (Kind::Gif, "GIF"),
-            ] {
+            for (k, label) in
+                [(Kind::Fast, tr("export.fast")), (Kind::Precise, tr("export.precise")), (Kind::Gif, "GIF")]
+            {
                 ui.selectable_value(&mut self.kind, k, label);
             }
         });
@@ -236,7 +249,12 @@ impl Export {
         });
         if self.video.quality == Quality::Custom {
             theme::row(ui, tr("video.bitrate"), "", |ui| {
-                ui.add(DragValue::new(&mut self.video.bitrate_kbps).range(500..=500_000).suffix(" kbps").speed(100.0))
+                ui.add(
+                    DragValue::new(&mut self.video.bitrate_kbps)
+                        .range(500..=500_000)
+                        .suffix(" kbps")
+                        .speed(100.0),
+                )
             });
         }
     }
@@ -264,7 +282,14 @@ impl Export {
         }
     }
 
-    fn gif_options(&mut self, ui: &mut Ui, info: &MediaInfo, kept: &[Range], crop: Option<Area>, item: &Item) {
+    fn gif_options(
+        &mut self,
+        ui: &mut Ui,
+        info: &MediaInfo,
+        kept: &[Range],
+        crop: Option<Area>,
+        item: &Item,
+    ) {
         let g = &mut self.gif;
         g.crop = crop;
         let source = crop.map_or(info.width, |c| c.width).max(160);
@@ -311,7 +336,8 @@ impl Export {
             }
         }
         if let Some((size, pic)) = &self.sample {
-            let ratio = crop.map_or(info.height as f32 / info.width.max(1) as f32, |c| c.height as f32 / c.width as f32);
+            let ratio = crop
+                .map_or(info.height as f32 / info.width.max(1) as f32, |c| c.height as f32 / c.width as f32);
             let w = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(vec2(w, (w * ratio).min(300.0)), Sense::hover());
             pic.draw(ui, rect);
@@ -326,7 +352,8 @@ impl Export {
         match self.kind {
             Kind::Fast => Some((item.size as f64 * total as f64 / info.duration.max(1) as f64) as u64),
             Kind::Precise => {
-                let (w, h) = self.size.unwrap_or(crop.map_or((info.width, info.height), |c| (c.width, c.height)));
+                let (w, h) =
+                    self.size.unwrap_or(crop.map_or((info.width, info.height), |c| (c.width, c.height)));
                 let v = Video { fps: self.fps.unwrap_or(info.fps.round() as u32), ..self.video.clone() };
                 let audio = if self.tracks.contains(&true) { 192 } else { 0 };
                 Some(file_bytes(v.target_kbps(w, h), audio, (total / 1_000_000_000).max(1) as u64))
@@ -335,7 +362,14 @@ impl Export {
         }
     }
 
-    fn start(&self, core: &Core, item: &Item, info: &MediaInfo, kept: &[Range], crop: Option<Area>) -> Result<Running> {
+    fn start(
+        &self,
+        core: &Core,
+        item: &Item,
+        info: &MediaInfo,
+        kept: &[Range],
+        crop: Option<Area>,
+    ) -> Result<Running> {
         let dir = self.folder(core, item);
         let kind = if self.kind == Kind::Gif { MediaKind::Gif } else { MediaKind::Edited };
         let ext = if self.kind == Kind::Gif { "gif" } else { self.container.ext() };
@@ -356,7 +390,8 @@ impl Export {
             mode: match self.kind {
                 Kind::Precise => {
                     let v = Video { fps: self.fps.unwrap_or(info.fps.round() as u32), ..self.video.clone() };
-                    let (w, h) = self.size.unwrap_or(crop.map_or((info.width, info.height), |c| (c.width, c.height)));
+                    let (w, h) =
+                        self.size.unwrap_or(crop.map_or((info.width, info.height), |c| (c.width, c.height)));
                     let audio = match self.container {
                         Container::Webm => AudioCodec::Opus,
                         _ => AudioCodec::Aac,
@@ -374,12 +409,15 @@ impl Export {
                 }
                 _ => Mode::Fast,
             },
-            audio_tracks: Some(self.tracks.iter().enumerate().filter(|(_, on)| **on).map(|(i, _)| i).collect()),
+            audio_tracks: Some(
+                self.tracks.iter().enumerate().filter(|(_, on)| **on).map(|(i, _)| i).collect(),
+            ),
         };
         if kept.is_empty() {
             bail!("nada selecionado");
         }
-        let out = reserve(&dir, &stem, &ctx, ext).with_context(|| format!("criando arquivo em {}", dir.display()))?;
+        let out = reserve(&dir, &stem, &ctx, ext)
+            .with_context(|| format!("criando arquivo em {}", dir.display()))?;
         let (tx, rx) = bounded(1);
         let cancel = Cancel::default();
         let progress = Arc::new(Mutex::new(0.0));

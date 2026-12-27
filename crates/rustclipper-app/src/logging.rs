@@ -65,9 +65,10 @@ pub fn init(dir: &Path, name: &str) -> Result<()> {
     tracing_subscriber::registry()
         .with(filter)
         .with(fmt::layer().with_ansi(false).with_writer(Mutex::new(file)))
-        .with(std::io::IsTerminal::is_terminal(&std::io::stderr()).then(|| {
-            fmt::layer().with_writer(std::io::stderr).with_target(false)
-        }))
+        .with(
+            std::io::IsTerminal::is_terminal(&std::io::stderr())
+                .then(|| fmt::layer().with_writer(std::io::stderr).with_target(false)),
+        )
         .init();
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
@@ -89,8 +90,10 @@ mod tests {
             r.size = MAX_BYTES + 1;
             r.write_all(&[b'0' + i]).unwrap();
         }
-        let mut names: Vec<_> =
-            std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         names.sort();
         assert_eq!(names, ["a.1.log", "a.2.log", "a.3.log", "a.log"]);
         assert_eq!(std::fs::read(dir.path().join("a.1.log")).unwrap(), b"4");

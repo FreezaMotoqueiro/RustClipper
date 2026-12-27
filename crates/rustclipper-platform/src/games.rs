@@ -29,15 +29,64 @@ pub struct Process {
 
 /// Componentes que acompanham jogos, mas nunca são o jogo.
 const NOT_GAMES: &[&str] = &[
-    "wine", "wine64", "wineserver", "wine-preloader", "wine64-preloader", "proton", "steam", "steam.exe",
-    "steamwebhelper", "steamwebhelper.exe", "gamescope", "gamescope-wl", "reaper", "pressure-vessel-wrap",
-    "pv-adverb", "srt-bwrap", "bwrap", "services.exe", "explorer.exe", "winedevice.exe", "plugplay.exe",
-    "rpcss.exe", "svchost.exe", "conhost.exe", "wineboot.exe", "tabtip.exe", "start.exe", "iexplore.exe",
-    "steam-runtime-launcher-service", "steam-launch-wrapper", "python3", "python", "sh", "bash", "zsh",
-    "fossilize_replay", "gameoverlayui", "gameoverlayui.exe", "mangohud", "gamemoderun", "xalia.exe",
-    "unitycrashhandler64.exe", "unitycrashhandler32.exe", "crashreportclient.exe", "lutris", "heroic",
-    "epicgameslauncher.exe", "galaxyclient.exe", "legendary", "gogdl", "umu-run", "cat", "tee",
-    "crashpad_handler", "crashpad_handler.exe", "easyanticheat.exe", "beservice.exe", "rustclipper",
+    "wine",
+    "wine64",
+    "wineserver",
+    "wine-preloader",
+    "wine64-preloader",
+    "proton",
+    "steam",
+    "steam.exe",
+    "steamwebhelper",
+    "steamwebhelper.exe",
+    "gamescope",
+    "gamescope-wl",
+    "reaper",
+    "pressure-vessel-wrap",
+    "pv-adverb",
+    "srt-bwrap",
+    "bwrap",
+    "services.exe",
+    "explorer.exe",
+    "winedevice.exe",
+    "plugplay.exe",
+    "rpcss.exe",
+    "svchost.exe",
+    "conhost.exe",
+    "wineboot.exe",
+    "tabtip.exe",
+    "start.exe",
+    "iexplore.exe",
+    "steam-runtime-launcher-service",
+    "steam-launch-wrapper",
+    "python3",
+    "python",
+    "sh",
+    "bash",
+    "zsh",
+    "fossilize_replay",
+    "gameoverlayui",
+    "gameoverlayui.exe",
+    "mangohud",
+    "gamemoderun",
+    "xalia.exe",
+    "unitycrashhandler64.exe",
+    "unitycrashhandler32.exe",
+    "crashreportclient.exe",
+    "lutris",
+    "heroic",
+    "epicgameslauncher.exe",
+    "galaxyclient.exe",
+    "legendary",
+    "gogdl",
+    "umu-run",
+    "cat",
+    "tee",
+    "crashpad_handler",
+    "crashpad_handler.exe",
+    "easyanticheat.exe",
+    "beservice.exe",
+    "rustclipper",
 ];
 
 /// AppIDs da própria Steam e das ferramentas de compatibilidade.
@@ -162,6 +211,7 @@ impl Catalog {
     }
 
     #[cfg(any(test, windows))]
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn add_epic(&mut self, dir: &Path) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let Ok(t) = std::fs::read(e.path()) else { continue };
@@ -253,11 +303,16 @@ fn title_from_exe(exe: &str) -> String {
 #[cfg(target_os = "linux")]
 fn steam_roots() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return vec![] };
-    [".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam", "snap/steam/common/.local/share/Steam"]
-        .iter()
-        .map(|p| home.join(p))
-        .filter(|p| p.is_dir())
-        .collect()
+    [
+        ".local/share/Steam",
+        ".steam/steam",
+        ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+        "snap/steam/common/.local/share/Steam",
+    ]
+    .iter()
+    .map(|p| home.join(p))
+    .filter(|p| p.is_dir())
+    .collect()
 }
 
 #[cfg(windows)]
@@ -288,7 +343,9 @@ impl Scanner {
             if e.metadata().map(|m| m.uid()).ok() != Some(uid) {
                 continue;
             }
-            let Some((start, rss)) = std::fs::read_to_string(e.path().join("stat")).ok().and_then(|s| parse_stat(&s)) else {
+            let Some((start, rss)) =
+                std::fs::read_to_string(e.path().join("stat")).ok().and_then(|s| parse_stat(&s))
+            else {
                 continue;
             };
             let key = (pid, start);
@@ -333,12 +390,20 @@ fn parse_stat(s: &str) -> Option<(u64, u64)> {
 #[cfg(target_os = "linux")]
 fn read_process(dir: &Path, pid: u32) -> Option<Process> {
     const KEYS: &[&str] = &[
-        "SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID", "HEROIC_APP_NAME", "GAME_NAME",
-        "LUTRIS_GAME_UUID", "WINEPREFIX",
+        "SteamAppId",
+        "SteamGameId",
+        "STEAM_COMPAT_APP_ID",
+        "HEROIC_APP_NAME",
+        "GAME_NAME",
+        "LUTRIS_GAME_UUID",
+        "WINEPREFIX",
     ];
     let cmd = std::fs::read(dir.join("cmdline")).ok()?;
-    let args: Vec<String> =
-        cmd.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+    let args: Vec<String> = cmd
+        .split(|b| *b == 0)
+        .filter(|a| !a.is_empty())
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect();
     let first = args.first()?;
     let base = |s: &str| s.rsplit(['/', '\\']).next().unwrap_or(s).to_string();
     let mut executable = base(first);
@@ -397,18 +462,32 @@ mod tests {
         std::fs::create_dir_all(second.join("steamapps")).unwrap();
         std::fs::write(
             apps.join("libraryfolders.vdf"),
-            format!("\"libraryfolders\"\n{{\n\"1\"\n{{\n\t\"path\"\t\t\"{}\"\n}}\n}}", second.display().to_string().replace('\\', "\\\\")),
+            format!(
+                "\"libraryfolders\"\n{{\n\"1\"\n{{\n\t\"path\"\t\t\"{}\"\n}}\n}}",
+                second.display().to_string().replace('\\', "\\\\")
+            ),
         )
         .unwrap();
         let manifest = |id: u32, name: &str, d: &str| {
-            format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"installdir\"\t\t\"{d}\"\n}}")
+            format!(
+                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"installdir\"\t\t\"{d}\"\n}}"
+            )
         };
         std::fs::write(apps.join("appmanifest_730.acf"), manifest(730, "Counter-Strike 2", "csgo")).unwrap();
-        std::fs::write(second.join("steamapps/appmanifest_1091500.acf"), manifest(1091500, "Cyberpunk 2077", "Cyberpunk 2077")).unwrap();
-        std::fs::write(apps.join("appmanifest_2805730.acf"), manifest(2805730, "Proton 9.0", "Proton 9.0")).unwrap();
+        std::fs::write(
+            second.join("steamapps/appmanifest_1091500.acf"),
+            manifest(1091500, "Cyberpunk 2077", "Cyberpunk 2077"),
+        )
+        .unwrap();
+        std::fs::write(apps.join("appmanifest_2805730.acf"), manifest(2805730, "Proton 9.0", "Proton 9.0"))
+            .unwrap();
         let heroic = dir.path().join("heroic/store_cache");
         std::fs::create_dir_all(&heroic).unwrap();
-        std::fs::write(heroic.join("legendary_library.json"), r#"{"library":[{"app_name":"abc","title":"Alan Wake 2"}]}"#).unwrap();
+        std::fs::write(
+            heroic.join("legendary_library.json"),
+            r#"{"library":[{"app_name":"abc","title":"Alan Wake 2"}]}"#,
+        )
+        .unwrap();
         let mut c = Catalog::default();
         c.add_steam(dir.path());
         c.add_heroic(&dir.path().join("heroic"));
@@ -436,7 +515,10 @@ mod tests {
         let (d, c) = catalog();
         let name = |p: Process| c.detect(&[p], &[]).map(|g| g.name);
         assert_eq!(name(process("aw2.exe", &[("HEROIC_APP_NAME", "abc")])).as_deref(), Some("Alan Wake 2"));
-        assert_eq!(name(process("x", &[("GAME_NAME", "Osu!"), ("LUTRIS_GAME_UUID", "u")])).as_deref(), Some("Osu!"));
+        assert_eq!(
+            name(process("x", &[("GAME_NAME", "Osu!"), ("LUTRIS_GAME_UUID", "u")])).as_deref(),
+            Some("Osu!")
+        );
         assert_eq!(name(process("Meu_Jogo.exe", &[("WINEPREFIX", "/p")])).as_deref(), Some("Meu Jogo"));
         assert_eq!(name(process("firefox", &[])), None);
         assert_eq!(name(process("proton-tool", &[("SteamAppId", "2805730")])), None);
@@ -448,11 +530,16 @@ mod tests {
     fn user_choices_win() {
         let (_d, c) = catalog();
         let p = process("cs2", &[("SteamAppId", "730")]);
-        let renamed = GameProfile { name: "CS".into(), executables: vec!["CS2".into()], ..Default::default() };
+        let renamed =
+            GameProfile { name: "CS".into(), executables: vec!["CS2".into()], ..Default::default() };
         assert_eq!(c.detect(std::slice::from_ref(&p), &[renamed]).unwrap().name, "CS");
         let ignored = GameProfile { name: "Counter-Strike 2".into(), ignored: true, ..Default::default() };
         assert_eq!(c.detect(std::slice::from_ref(&p), &[ignored]), None);
-        let manual = GameProfile { name: "Emulador".into(), executables: vec!["retroarch".into()], ..Default::default() };
+        let manual = GameProfile {
+            name: "Emulador".into(),
+            executables: vec!["retroarch".into()],
+            ..Default::default()
+        };
         assert_eq!(c.detect(&[process("retroarch", &[])], &[manual]).unwrap().name, "Emulador");
     }
 

@@ -87,7 +87,8 @@ impl Project {
             for i in 0..STRIP {
                 let at = duration * (2 * i as i64 + 1) / (2 * STRIP as i64);
                 if let Ok(f) = g.at(at, false) {
-                    let img = ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
+                    let img =
+                        ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
                     if tx.send((i, img)).is_err() {
                         return;
                     }
@@ -127,18 +128,18 @@ impl Project {
             ui.heading(tr("nav.editor"));
             ui.add(Label::new(theme::muted(self.item.file_name())).truncate());
         });
-        Panel::right("export").exact_size(310.0).resizable(false).frame(Frame::new().inner_margin(Margin {
-            left: 16,
-            ..Default::default()
-        }))
-        .show(ui, |ui| {
-            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                Frame::new().inner_margin(Margin { right: 10, ..Default::default() }).show(ui, |ui| {
-                    let kept = self.timeline.kept().to_vec();
-                    self.export.show(ui, core, &self.item, &self.info, &kept, &mut self.crop);
+        Panel::right("export")
+            .exact_size(310.0)
+            .resizable(false)
+            .frame(Frame::new().inner_margin(Margin { left: 16, ..Default::default() }))
+            .show(ui, |ui| {
+                ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    Frame::new().inner_margin(Margin { right: 10, ..Default::default() }).show(ui, |ui| {
+                        let kept = self.timeline.kept().to_vec();
+                        self.export.show(ui, core, &self.item, &self.info, &kept, &mut self.crop);
+                    });
                 });
             });
-        });
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
             let h = (ui.available_height() - 244.0).max(120.0);
             let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
@@ -248,7 +249,8 @@ impl Project {
             let cell = rect.width() / STRIP as f32;
             for (i, s) in self.strip.iter().enumerate() {
                 if let Some(s) = s {
-                    let at = Rect::from_min_size(rect.min + vec2(i as f32 * cell, 0.0), vec2(cell, rect.height()));
+                    let at =
+                        Rect::from_min_size(rect.min + vec2(i as f32 * cell, 0.0), vec2(cell, rect.height()));
                     super::paint_fit(ui, at, s, true);
                 }
             }
@@ -274,13 +276,21 @@ impl Project {
                 let handle = Rect::from_center_size(pos2(at, rect.center().y), vec2(12.0, rect.height()));
                 let h = ui.interact(handle, Id::unique(("marker", start)), Sense::drag());
                 let h = h.on_hover_cursor(CursorIcon::ResizeHorizontal);
-                p.rect_filled(handle.shrink2(vec2(4.0, 0.0)), 2.0, if h.hovered() { theme::TEXT } else { theme::ACCENT });
+                p.rect_filled(
+                    handle.shrink2(vec2(4.0, 0.0)),
+                    2.0,
+                    if h.hovered() { theme::TEXT } else { theme::ACCENT },
+                );
                 if h.dragged()
                     && let Some(q) = h.interact_pointer_pos()
                 {
                     let pos = t(q.x);
                     // Arrastar não pode atravessar o outro marcador.
-                    let pos = if start { pos.min(self.mark_out - 50_000_000) } else { pos.max(self.mark_in + 50_000_000) };
+                    let pos = if start {
+                        pos.min(self.mark_out - 50_000_000)
+                    } else {
+                        pos.max(self.mark_in + 50_000_000)
+                    };
                     self.mark(start, pos);
                     if h.drag_delta().x != 0.0 {
                         self.video.player.seek(pos, true);

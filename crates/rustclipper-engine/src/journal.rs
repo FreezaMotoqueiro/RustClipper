@@ -42,7 +42,8 @@ impl Journal {
             if f.path().extension().is_none_or(|x| x != "json") {
                 continue;
             }
-            let Some(e) = std::fs::read(f.path()).ok().and_then(|t| serde_json::from_slice::<Entry>(&t).ok()) else {
+            let Some(e) = std::fs::read(f.path()).ok().and_then(|t| serde_json::from_slice::<Entry>(&t).ok())
+            else {
                 continue;
             };
             let drive_present = e.part.parent().is_some_and(Path::is_dir);

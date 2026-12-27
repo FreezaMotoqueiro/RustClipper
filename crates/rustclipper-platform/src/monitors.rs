@@ -62,11 +62,9 @@ pub fn parse_edid(e: &[u8]) -> Option<Edid> {
     }
     let id = u16::from_be_bytes([e[8], e[9]]);
     let letter = |s: u16| (((id >> s) & 31) as u8 + b'A' - 1) as char;
-    let mut out = Edid {
-        manufacturer: [letter(10), letter(5), letter(0)].iter().collect(),
-        ..Default::default()
-    };
-    for d in e[54..126].chunks_exact(18) {
+    let mut out =
+        Edid { manufacturer: [letter(10), letter(5), letter(0)].iter().collect(), ..Default::default() };
+    for d in e[54..126].as_chunks::<18>().0 {
         if d[..4] == [0, 0, 0, 0xfc] {
             let text: String = d[5..].iter().take_while(|b| **b != b'\n').map(|b| *b as char).collect();
             out.model = Some(text.trim().to_string()).filter(|s| !s.is_empty());
@@ -82,10 +80,24 @@ pub fn parse_edid(e: &[u8]) -> Option<Edid> {
 
 fn vendor(code: &str) -> String {
     let known = [
-        ("AOC", "AOC"), ("ACR", "Acer"), ("AUS", "ASUS"), ("BNQ", "BenQ"), ("DEL", "Dell"),
-        ("GSM", "LG"), ("HPN", "HP"), ("HWP", "HP"), ("LEN", "Lenovo"), ("MSI", "MSI"),
-        ("PHL", "Philips"), ("SAM", "Samsung"), ("SNY", "Sony"), ("VSC", "ViewSonic"),
-        ("GBT", "Gigabyte"), ("BOE", "BOE"), ("AUO", "AU Optronics"), ("CMN", "Innolux"),
+        ("AOC", "AOC"),
+        ("ACR", "Acer"),
+        ("AUS", "ASUS"),
+        ("BNQ", "BenQ"),
+        ("DEL", "Dell"),
+        ("GSM", "LG"),
+        ("HPN", "HP"),
+        ("HWP", "HP"),
+        ("LEN", "Lenovo"),
+        ("MSI", "MSI"),
+        ("PHL", "Philips"),
+        ("SAM", "Samsung"),
+        ("SNY", "Sony"),
+        ("VSC", "ViewSonic"),
+        ("GBT", "Gigabyte"),
+        ("BOE", "BOE"),
+        ("AUO", "AU Optronics"),
+        ("CMN", "Innolux"),
     ];
     known.iter().find(|(c, _)| *c == code).map_or(code, |(_, n)| n).to_string()
 }
@@ -174,7 +186,8 @@ mod x11 {
                 let info = c.randr_get_output_info(output, res.config_timestamp)?.reply()?;
                 if info.crtc != 0 {
                     let crtc = c.randr_get_crtc_info(info.crtc, res.config_timestamp)?.reply()?;
-                    portrait = crtc.rotation.contains(Rotation::ROTATE90) || crtc.rotation.contains(Rotation::ROTATE270);
+                    portrait = crtc.rotation.contains(Rotation::ROTATE90)
+                        || crtc.rotation.contains(Rotation::ROTATE270);
                     if let Some(mode) = res.modes.iter().find(|x| x.id == crtc.mode) {
                         let mut lines = mode.vtotal as f64;
                         if mode.mode_flags.contains(ModeFlag::DOUBLE_SCAN) {
@@ -263,7 +276,16 @@ pub fn list() -> anyhow::Result<Vec<Monitor>> {
         if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm).is_ok() {
             let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
             let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
-            if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).is_ok() {
+            if QueryDisplayConfig(
+                QDC_ONLY_ACTIVE_PATHS,
+                &mut np,
+                paths.as_mut_ptr(),
+                &mut nm,
+                modes.as_mut_ptr(),
+                None,
+            )
+            .is_ok()
+            {
                 for p in &paths[..np as usize] {
                     let mut src = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
                     src.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
@@ -280,7 +302,9 @@ pub fn list() -> anyhow::Result<Vec<Monitor>> {
                     color.header.size = size_of_val(&color) as u32;
                     color.header.adapterId = p.targetInfo.adapterId;
                     color.header.id = p.targetInfo.id;
-                    if DisplayConfigGetDeviceInfo(&mut src.header) == 0 && DisplayConfigGetDeviceInfo(&mut dst.header) == 0 {
+                    if DisplayConfigGetDeviceInfo(&mut src.header) == 0
+                        && DisplayConfigGetDeviceInfo(&mut dst.header) == 0
+                    {
                         let hdr = (DisplayConfigGetDeviceInfo(&mut color.header) == 0)
                             .then(|| color.Anonymous.value & 0b10 != 0);
                         extra.push((wide(&src.viewGdiDeviceName), wide(&dst.monitorFriendlyDeviceName), hdr));
@@ -308,10 +332,11 @@ pub fn list() -> anyhow::Result<Vec<Monitor>> {
         let id = wide(&info.szDevice);
         let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
         // SAFETY: `szDevice` termina em zero e `mode.dmSize` está preenchido.
-        let refresh = unsafe { EnumDisplaySettingsW(PCWSTR(info.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode) }
-            .as_bool()
-            .then_some(mode.dmDisplayFrequency as f64)
-            .unwrap_or(0.0);
+        let refresh =
+            unsafe { EnumDisplaySettingsW(PCWSTR(info.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode) }
+                .as_bool()
+                .then_some(mode.dmDisplayFrequency as f64)
+                .unwrap_or(0.0);
         let (mut dx, mut dy) = (96, 96);
         // SAFETY: ponteiros para variáveis locais.
         let _ = unsafe { GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) };
@@ -364,7 +389,10 @@ mod tests {
     #[test]
     fn bounding_box_handles_negative_positions() {
         let r = |x, y, width, height| Rect { x, y, width, height };
-        assert_eq!(bounds([r(-1080, -200, 1080, 1920), r(0, 0, 2560, 1440)]), Some(r(-1080, -200, 3640, 1920)));
+        assert_eq!(
+            bounds([r(-1080, -200, 1080, 1920), r(0, 0, 2560, 1440)]),
+            Some(r(-1080, -200, 3640, 1920))
+        );
         assert_eq!(bounds([]), None);
     }
 }

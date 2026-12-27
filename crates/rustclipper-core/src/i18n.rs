@@ -24,9 +24,7 @@ pub fn set_language(l: Language) {
     let english = match l {
         Language::PtBr => false,
         Language::En => true,
-        Language::System => {
-            !sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("pt"))
-        }
+        Language::System => !sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("pt")),
     };
     ENGLISH.store(english, Relaxed);
 }

@@ -43,13 +43,9 @@ fn codec_name(caps: &gst::CapsRef) -> String {
 
 pub fn read(path: &Path) -> Result<MediaInfo> {
     let d = gst_pbutils::Discoverer::new(gst::ClockTime::from_seconds(15))?;
-    let info = d
-        .discover_uri(&file_uri(path)?)
-        .with_context(|| format!("lendo {}", path.display()))?;
-    let mut out = MediaInfo {
-        duration: info.duration().map_or(0, |d| d.nseconds() as i64),
-        ..Default::default()
-    };
+    let info = d.discover_uri(&file_uri(path)?).with_context(|| format!("lendo {}", path.display()))?;
+    let mut out =
+        MediaInfo { duration: info.duration().map_or(0, |d| d.nseconds() as i64), ..Default::default() };
     if let Some(v) = info.video_streams().first() {
         let f = v.framerate();
         // Transposição por metadados não ocorre nos arquivos do RustClipper.

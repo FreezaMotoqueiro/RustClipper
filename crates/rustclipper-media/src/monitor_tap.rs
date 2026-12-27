@@ -67,7 +67,8 @@ impl Preview {
     }
 
     pub fn failed(&self) -> bool {
-        self.pipeline.current_state() < gst::State::Paused && self.started
+        self.pipeline.current_state() < gst::State::Paused
+            && self.started
             && crate::gstutil::bus_error(&self.pipeline).is_some()
     }
 }

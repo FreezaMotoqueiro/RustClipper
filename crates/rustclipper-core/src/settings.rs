@@ -458,11 +458,7 @@ impl Video {
 
     pub fn peak_kbps(&self, width: u32, height: u32) -> u32 {
         let target = self.target_kbps(width, height);
-        if self.quality == Quality::Custom {
-            self.max_bitrate_kbps.max(target)
-        } else {
-            target + target / 2
-        }
+        if self.quality == Quality::Custom { self.max_bitrate_kbps.max(target) } else { target + target / 2 }
     }
 }
 

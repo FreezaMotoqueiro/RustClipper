@@ -60,9 +60,12 @@ mod win {
         // SAFETY: `out` aponta para o Vec de `list`, vivo durante a chamada
         // síncrona de EnumWindows; `h` é válido dentro do callback.
         unsafe {
-            if IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool()
+            if IsWindowVisible(h).as_bool()
+                && !IsIconic(h).as_bool()
                 && let Some(w) = describe(h)
-                && !w.title.is_empty() && w.width > 64 && w.height > 64
+                && !w.title.is_empty()
+                && w.width > 64
+                && w.height > 64
             {
                 (*(out.0 as *mut Vec<Window>)).push(w);
             }

@@ -77,7 +77,9 @@ impl Games {
             }
             ui.separator();
             ui.horizontal(|ui| {
-                ui.add(TextEdit::singleline(&mut self.new_name).hint_text(tr("games.name")).desired_width(240.0));
+                ui.add(
+                    TextEdit::singleline(&mut self.new_name).hint_text(tr("games.name")).desired_width(240.0),
+                );
                 let name = self.new_name.trim().to_string();
                 if ui.add_enabled(!name.is_empty(), Button::new(tr("games.add"))).clicked() {
                     if !core.settings.games.iter().any(|g| g.name == name) {
@@ -114,7 +116,8 @@ impl Games {
             });
             let fps: Vec<_> = std::iter::once(None).chain(FPS_PRESETS.map(Some)).collect();
             inherit(ui, "FPS", &mut g.fps, &fps, |f| f.to_string());
-            let codecs: Vec<_> = std::iter::once(None).chain(VideoCodec::ALL.iter().copied().map(Some)).collect();
+            let codecs: Vec<_> =
+                std::iter::once(None).chain(VideoCodec::ALL.iter().copied().map(Some)).collect();
             inherit(ui, tr("video.codec"), &mut g.codec, &codecs, |c| c.label().into());
             let q: Vec<_> = std::iter::once(None)
                 .chain([Quality::Economy, Quality::Balanced, Quality::High, Quality::Ultra].map(Some))
@@ -126,7 +129,8 @@ impl Games {
                 tr(if *on { "common.on" } else { "common.off" }).into()
             });
             if !core.is_wayland() {
-                let ids: Vec<_> = std::iter::once(None).chain(core.monitors.iter().map(|m| Some(m.id.clone()))).collect();
+                let ids: Vec<_> =
+                    std::iter::once(None).chain(core.monitors.iter().map(|m| Some(m.id.clone()))).collect();
                 let monitors = &core.monitors;
                 inherit(ui, tr("source.monitor"), &mut g.monitor, &ids, |id| {
                     monitors.iter().find(|m| m.id == *id).map_or(id.clone(), |m| m.label())
@@ -163,7 +167,7 @@ impl Games {
                 // A lista é lida uma vez, quando o menu abre.
                 let list = self.processes.get_or_insert_with(|| {
                     let mut v = Scanner::default().scan();
-                    v.sort_by(|a, b| a.executable.to_lowercase().cmp(&b.executable.to_lowercase()));
+                    v.sort_by_key(|a| a.executable.to_lowercase());
                     v.dedup_by(|a, b| a.executable == b.executable);
                     v
                 });

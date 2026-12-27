@@ -84,7 +84,11 @@ struct Hub {
     recorder: Mutex<Option<Recorder>>,
 }
 
-fn start(dir: &Path, spec: &CaptureSpec, storage: ReplayStorage) -> (Capture, Arc<Hub>, crossbeam_channel::Receiver<CaptureEvent>) {
+fn start(
+    dir: &Path,
+    spec: &CaptureSpec,
+    storage: ReplayStorage,
+) -> (Capture, Arc<Hub>, crossbeam_channel::Receiver<CaptureEvent>) {
     rustclipper_media::init().unwrap();
     let hub = Arc::new(Hub {
         ring: Mutex::new(ReplayBuffer::new(policy(30, storage), &dir.join("ring")).unwrap()),
@@ -272,7 +276,12 @@ fn editing_and_exporting() {
 
     // Rápido: começa no keyframe anterior e não recodifica.
     let out = dir.path().join("rapido.mkv");
-    let fast = Job { ranges: vec![r(1500, 3500)], container: Container::Mkv, mode: Mode::Fast, audio_tracks: Some(vec![1]) };
+    let fast = Job {
+        ranges: vec![r(1500, 3500)],
+        container: Container::Mkv,
+        mode: Mode::Fast,
+        audio_tracks: Some(vec![1]),
+    };
     let i = run(&src, &out, &fast, &Cancel::default(), &|_| {}).unwrap();
     assert!(i.duration >= 2 * SECOND - 50 * ms && i.duration <= 3 * SECOND + 100 * ms, "{i:?}");
     assert_eq!(i.audio.len(), 1);
@@ -281,7 +290,12 @@ fn editing_and_exporting() {
 
     // Rápido com dois trechos unidos.
     let out = dir.path().join("rapido2.mp4");
-    let fast = Job { ranges: vec![r(0, 1000), r(3000, 4000)], container: Container::Mp4, mode: Mode::Fast, audio_tracks: None };
+    let fast = Job {
+        ranges: vec![r(0, 1000), r(3000, 4000)],
+        container: Container::Mp4,
+        mode: Mode::Fast,
+        audio_tracks: None,
+    };
     let i = run(&src, &out, &fast, &Cancel::default(), &|_| {}).unwrap();
     assert!(i.duration >= 1900 * ms && i.duration <= 4100 * ms, "{i:?}");
     ffmpeg_accepts(&out);
@@ -296,7 +310,12 @@ fn editing_and_exporting() {
         crop: Some(Rect { x: 80, y: 0, width: 480, height: 360 }),
         ..t
     };
-    let job = Job { ranges: vec![r(1000, 2000)], container: Container::Webm, mode: Mode::Precise(web), audio_tracks: Some(vec![]) };
+    let job = Job {
+        ranges: vec![r(1000, 2000)],
+        container: Container::Webm,
+        mode: Mode::Precise(web),
+        audio_tracks: Some(vec![]),
+    };
     let i = run(&src, &out, &job, &Cancel::default(), &|_| {}).unwrap();
     assert_eq!((i.width, i.height, i.audio.len()), (320, 240, 0));
     assert_eq!(i.video_codec.as_deref(), Some("VP9"));

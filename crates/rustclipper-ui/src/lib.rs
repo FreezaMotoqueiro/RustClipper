@@ -76,7 +76,9 @@ impl eframe::App for App {
             ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(false));
         }
         if core.fullscreen {
-            CentralPanel::default().frame(Frame::new().fill(Color32::BLACK)).show(ui, |ui| self.pages.show(ui, core));
+            CentralPanel::default()
+                .frame(Frame::new().fill(Color32::BLACK))
+                .show(ui, |ui| self.pages.show(ui, core));
             core.toasts(ui.ctx());
             return;
         }
@@ -87,17 +89,16 @@ impl eframe::App for App {
                 .frame(Frame::new().fill(theme::SIDEBAR).inner_margin(Margin::symmetric(12, 16)))
                 .show(ui, |ui| sidebar(ui, core));
         }
-        CentralPanel::default().frame(Frame::new().fill(theme::BG).inner_margin(Margin::symmetric(24, 18))).show(
-            ui,
-            |ui| {
+        CentralPanel::default()
+            .frame(Frame::new().fill(theme::BG).inner_margin(Margin::symmetric(24, 18)))
+            .show(ui, |ui| {
                 banner(ui, core);
                 if core.settings.first_run_done {
                     self.pages.show(ui, core);
                 } else {
                     self.pages.wizard.show(ui, core);
                 }
-            },
-        );
+            });
         core.toasts(ui.ctx());
         core.push_settings(ui.ctx());
         if let Some(r) = ui.ctx().input(|i| i.viewport().inner_rect) {

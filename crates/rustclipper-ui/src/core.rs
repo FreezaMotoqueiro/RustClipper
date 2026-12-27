@@ -292,7 +292,11 @@ impl Core {
 
     pub fn toast(&mut self, text: impl Into<String>, error: bool) {
         let secs = if error { 9 } else { 5 };
-        self.toasts.push_back(Toast { text: text.into(), error, until: Instant::now() + Duration::from_secs(secs) });
+        self.toasts.push_back(Toast {
+            text: text.into(),
+            error,
+            until: Instant::now() + Duration::from_secs(secs),
+        });
         while self.toasts.len() > 4 {
             self.toasts.pop_front();
         }
@@ -311,9 +315,10 @@ impl Core {
         let Some(next) = self.toasts.iter().map(|t| t.until).min() else { return };
         ctx.request_repaint_after(next - now);
         let mut dismissed = None;
-        Area::new(Id::unique("toasts")).anchor(Align2::RIGHT_BOTTOM, vec2(-20.0, -20.0)).order(Order::Tooltip).show(
-            ctx,
-            |ui| {
+        Area::new(Id::unique("toasts"))
+            .anchor(Align2::RIGHT_BOTTOM, vec2(-20.0, -20.0))
+            .order(Order::Tooltip)
+            .show(ctx, |ui| {
                 for (i, t) in self.toasts.iter().enumerate() {
                     let color = if t.error { theme::RECORDING } else { theme::SUCCESS };
                     let r = egui::Frame::new()
@@ -332,8 +337,7 @@ impl Core {
                         dismissed = Some(i);
                     }
                 }
-            },
-        );
+            });
         if let Some(i) = dismissed {
             self.toasts.remove(i);
         }
@@ -411,7 +415,7 @@ impl Core {
             }
         }
         if let Some(d) = path.parent() {
-            self.open_path(&d.to_path_buf());
+            self.open_path(d);
         }
     }
 }

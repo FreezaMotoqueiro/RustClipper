@@ -19,8 +19,7 @@ pub fn finalize(e: &Entry, journal: &Journal) -> Result<(PathBuf, MediaInfo)> {
             Ok((e.output.clone(), i))
         })
     } else {
-        remux(&e.part, &e.output, e.container, &Cancel::default(), &|_| {})
-            .map(|i| (e.output.clone(), i))
+        remux(&e.part, &e.output, e.container, &Cancel::default(), &|_| {}).map(|i| (e.output.clone(), i))
     };
     match result {
         Ok(ok) => {

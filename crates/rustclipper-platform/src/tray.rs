@@ -40,7 +40,7 @@ mod imp {
                 .map(|size| {
                     let mut data = crate::icon::rgba(size as u32, self.model.state);
                     // O protocolo usa ARGB em ordem de rede.
-                    data.chunks_exact_mut(4).for_each(|p| p.rotate_right(1));
+                    data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.rotate_right(1));
                     ksni::Icon { width: size, height: size, data }
                 })
                 .into()
@@ -126,9 +126,16 @@ mod imp {
         pub fn start(model: Model, act: OnAction) -> Self {
             let (tx, rx) = channel::<Model>();
             let on_menu = act.clone();
-            MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| on_menu(e.id.as_ref()))));
+            MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
+                on_menu(e.id.as_ref())
+            })));
             TrayIconEvent::set_event_handler(Some(move |e| {
-                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = e
+                {
                     act("open");
                 }
             }));

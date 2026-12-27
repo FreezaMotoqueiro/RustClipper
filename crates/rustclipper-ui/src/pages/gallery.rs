@@ -81,7 +81,8 @@ impl Gallery {
                 if !*list {
                     ui.spacing_mut().slider_width = 90.0;
                     ui.add(
-                        Slider::new(&mut core.settings.interface.thumbnail_width, 160.0..=420.0).show_value(false),
+                        Slider::new(&mut core.settings.interface.thumbnail_width, 160.0..=420.0)
+                            .show_value(false),
                     );
                 }
             });
@@ -120,7 +121,8 @@ impl Gallery {
     fn load(&mut self, core: &mut Core) {
         let day = 86_400;
         let now = chrono::Local::now();
-        let midnight = now.timestamp() - (now.timestamp() + now.offset().local_minus_utc() as i64).rem_euclid(day);
+        let midnight =
+            now.timestamp() - (now.timestamp() + now.offset().local_minus_utc() as i64).rem_euclid(day);
         self.query.since = match self.period {
             Period::Any => 0,
             Period::Today => midnight,
@@ -145,7 +147,8 @@ impl Gallery {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().combo_width = 130.0;
             let q = &mut self.query;
-            let search = TextEdit::singleline(&mut q.text).hint_text(tr("gallery.search")).desired_width(210.0);
+            let search =
+                TextEdit::singleline(&mut q.text).hint_text(tr("gallery.search")).desired_width(210.0);
             let r = ui.add(search);
             if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
                 r.request_focus();
@@ -155,7 +158,8 @@ impl Gallery {
                 None => tr("gallery.all_kinds").into(),
                 Some(k) => tr_dyn(&format!("kind.{}", k.as_str())),
             });
-            let games: Vec<_> = std::iter::once(None).chain(self.games.iter().map(|g| Some(g.0.clone()))).collect();
+            let games: Vec<_> =
+                std::iter::once(None).chain(self.games.iter().map(|g| Some(g.0.clone()))).collect();
             theme::combo(ui, "game", &mut q.game, &games, |g| match g {
                 None => tr("gallery.all_games").into(),
                 Some(g) => {
@@ -179,7 +183,9 @@ impl Gallery {
                 if *s == 0 { tr("gallery.any_duration").into() } else { format!("≥ {}", clock(*s as f64)) }
             });
             q.min_duration = secs * 1_000_000_000;
-            if theme::combo(ui, "sort", &mut q.sort, &Sort::ALL.map(|s| s.0), |s| tr_dyn(&format!("sort.{}", s.key()))) {
+            if theme::combo(ui, "sort", &mut q.sort, &Sort::ALL.map(|s| s.0), |s| {
+                tr_dyn(&format!("sort.{}", s.key()))
+            }) {
                 core.settings.interface.gallery_sort = q.sort.key().into();
             }
             ui.toggle_value(&mut q.favorites, "★").on_hover_text(tr("gallery.favorites"));
@@ -257,66 +263,82 @@ impl Gallery {
         let cols = ((width + gap) / (want + gap)).floor().max(1.0);
         let w = ((width - gap * (cols - 1.0)) / cols).floor();
         let (cols, rows) = (cols as usize, self.items.len().div_ceil(cols as usize));
-        ScrollArea::vertical().id_salt("grid").auto_shrink(false).show_rows(ui, tile_height(w) + gap, rows, |ui, range| {
-            for row in range {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    let end = ((row + 1) * cols).min(self.items.len());
-                    for i in row * cols..end {
-                        let item = self.items[i].clone();
-                        let r = tile(ui, core, &item, w);
-                        if self.selected.contains(&item.id) {
-                            let rect = r.rect.expand(4.0);
-                            ui.painter().rect_stroke(rect, 8.0, Stroke::new(2.0, theme::ACCENT), StrokeKind::Middle);
+        ScrollArea::vertical().id_salt("grid").auto_shrink(false).show_rows(
+            ui,
+            tile_height(w) + gap,
+            rows,
+            |ui, range| {
+                for row in range {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        let end = ((row + 1) * cols).min(self.items.len());
+                        for i in row * cols..end {
+                            let item = self.items[i].clone();
+                            let r = tile(ui, core, &item, w);
+                            if self.selected.contains(&item.id) {
+                                let rect = r.rect.expand(4.0);
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    8.0,
+                                    Stroke::new(2.0, theme::ACCENT),
+                                    StrokeKind::Middle,
+                                );
+                            }
+                            self.interact(core, i, &r);
                         }
-                        self.interact(core, i, &r);
-                    }
-                });
-                ui.add_space(gap - ui.spacing().item_spacing.y);
-            }
-        });
+                    });
+                    ui.add_space(gap - ui.spacing().item_spacing.y);
+                }
+            },
+        );
     }
 
     fn list(&mut self, ui: &mut Ui, core: &mut Core) {
         const H: f32 = 52.0;
-        ScrollArea::vertical().id_salt("list").auto_shrink(false).show_rows(ui, H, self.items.len(), |ui, range| {
-            for i in range {
-                let item = self.items[i].clone();
-                let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width() - 14.0, H), Sense::click());
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, item.file_name()));
-                let on = self.selected.contains(&item.id);
-                if on || r.hovered() || r.has_focus() {
-                    let fill = if on { theme::ACCENT.gamma_multiply(0.25) } else { theme::CARD };
-                    ui.painter().rect_filled(rect, 6.0, fill);
+        ScrollArea::vertical().id_salt("list").auto_shrink(false).show_rows(
+            ui,
+            H,
+            self.items.len(),
+            |ui, range| {
+                for i in range {
+                    let item = self.items[i].clone();
+                    let (rect, r) =
+                        ui.allocate_exact_size(vec2(ui.available_width() - 14.0, H), Sense::click());
+                    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, item.file_name()));
+                    let on = self.selected.contains(&item.id);
+                    if on || r.hovered() || r.has_focus() {
+                        let fill = if on { theme::ACCENT.gamma_multiply(0.25) } else { theme::CARD };
+                        ui.painter().rect_filled(rect, 6.0, fill);
+                    }
+                    let img = Rect::from_min_size(rect.min + vec2(6.0, 5.0), vec2(75.0, 42.0));
+                    ui.painter().rect_filled(img, 4.0, Color32::BLACK);
+                    if let Some(t) = core.thumbs.get(&item) {
+                        paint_fit(ui, img, &t, true);
+                    }
+                    let text = |x: f32, w: f32, y: f32, s: String, color: Color32| {
+                        let t = WidgetText::from(RichText::new(s).size(12.5).color(color));
+                        let g = t.into_galley(ui, Some(TextWrapMode::Truncate), w, TextStyle::Body);
+                        let y = rect.top() + y - g.size().y / 2.0;
+                        ui.painter().galley(pos2(rect.left() + x, y), g, color);
+                    };
+                    let w = rect.width();
+                    let right = 430.0_f32.min(w * 0.5);
+                    let star = if item.favorite { "★ " } else { "" };
+                    text(92.0, w - right - 100.0, 18.0, format!("{star}{}", item.file_name()), theme::TEXT);
+                    text(92.0, w - right - 100.0, 36.0, item.game.clone(), theme::MUTED);
+                    let cells = [
+                        (0.0, clock(item.duration as f64 / 1e9)),
+                        (0.17, format!("{}×{}", item.width, item.height)),
+                        (0.42, human_bytes(item.size)),
+                        (0.62, date(item.created)),
+                    ];
+                    for (at, s) in cells {
+                        text(w - right + at * right, right * 0.38, 26.0, s, theme::MUTED);
+                    }
+                    self.interact(core, i, &r);
                 }
-                let img = Rect::from_min_size(rect.min + vec2(6.0, 5.0), vec2(75.0, 42.0));
-                ui.painter().rect_filled(img, 4.0, Color32::BLACK);
-                if let Some(t) = core.thumbs.get(&item) {
-                    paint_fit(ui, img, &t, true);
-                }
-                let text = |x: f32, w: f32, y: f32, s: String, color: Color32| {
-                    let t = WidgetText::from(RichText::new(s).size(12.5).color(color));
-                    let g = t.into_galley(ui, Some(TextWrapMode::Truncate), w, TextStyle::Body);
-                    let y = rect.top() + y - g.size().y / 2.0;
-                    ui.painter().galley(pos2(rect.left() + x, y), g, color);
-                };
-                let w = rect.width();
-                let right = 430.0_f32.min(w * 0.5);
-                let star = if item.favorite { "★ " } else { "" };
-                text(92.0, w - right - 100.0, 18.0, format!("{star}{}", item.file_name()), theme::TEXT);
-                text(92.0, w - right - 100.0, 36.0, item.game.clone(), theme::MUTED);
-                let cells = [
-                    (0.0, clock(item.duration as f64 / 1e9)),
-                    (0.17, format!("{}×{}", item.width, item.height)),
-                    (0.42, human_bytes(item.size)),
-                    (0.62, date(item.created)),
-                ];
-                for (at, s) in cells {
-                    text(w - right + at * right, right * 0.38, 26.0, s, theme::MUTED);
-                }
-                self.interact(core, i, &r);
-            }
-        });
+            },
+        );
     }
 
     /// Seleção e menu de contexto de um item.
@@ -364,7 +386,12 @@ impl Gallery {
             add(ui, one, tr("media.external"), Act::External);
             add(ui, one, tr("media.folder"), Act::Folder);
             ui.separator();
-            add(ui, true, tr(if item.favorite { "media.unfavorite" } else { "media.favorite" }), Act::Favorite);
+            add(
+                ui,
+                true,
+                tr(if item.favorite { "media.unfavorite" } else { "media.favorite" }),
+                Act::Favorite,
+            );
             add(ui, true, tr(if item.protected { "media.unprotect" } else { "media.protect" }), Act::Protect);
             ui.separator();
             add(ui, true, tr("media.copy"), Act::CopyFiles);
@@ -409,7 +436,11 @@ impl Gallery {
                 // Um grupo misto é marcado por inteiro antes de ser desmarcado.
                 let on = !items.iter().all(|i| if fav { i.favorite } else { i.protected });
                 for i in &items {
-                    if fav { core.library.set_favorite(i.id, on)? } else { core.library.set_protected(i.id, on)? }
+                    if fav {
+                        core.library.set_favorite(i.id, on)?
+                    } else {
+                        core.library.set_protected(i.id, on)?
+                    }
                 }
                 core.library_revision += 1;
             }
@@ -486,7 +517,10 @@ impl Gallery {
                         ui.label(theme::muted(one.file_name()));
                     }
                     if locked > 0 {
-                        ui.colored_label(theme::WARNING, tr_with("gallery.locked", &[("n", &locked.to_string())]));
+                        ui.colored_label(
+                            theme::WARNING,
+                            tr_with("gallery.locked", &[("n", &locked.to_string())]),
+                        );
                     }
                     if buttons(ui, tr("media.delete"), &mut keep) {
                         keep = false;

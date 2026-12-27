@@ -15,9 +15,13 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Command {
     /// `gui` identifica consultas da interface, para saber se ela está aberta.
-    Status { gui: bool },
+    Status {
+        gui: bool,
+    },
     SetReplay(Option<bool>),
-    SaveReplay { seconds: Option<u32> },
+    SaveReplay {
+        seconds: Option<u32>,
+    },
     StartRecording,
     StopRecording,
     ToggleRecording,
@@ -25,7 +29,10 @@ pub enum Command {
     PauseRecording(Option<bool>),
     Screenshot,
     SetMicrophone(Option<bool>),
-    SetVolume { key: String, volume: f64 },
+    SetVolume {
+        key: String,
+        volume: f64,
+    },
     GetSettings,
     SetSettings(Box<Settings>),
     /// Encerra replay e gravação na hora, sem fechar o programa.
@@ -43,7 +50,9 @@ pub enum Command {
     Recover(String),
     Discard(String),
     /// Pede para mostrar a janela, abrindo-a se for preciso.
-    OpenGui { page: Option<String> },
+    OpenGui {
+        page: Option<String>,
+    },
     Shutdown,
 }
 

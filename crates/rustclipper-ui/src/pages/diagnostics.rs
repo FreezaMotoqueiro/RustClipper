@@ -48,7 +48,8 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
         ui.data_mut(|d| d.insert_temp(id, hide));
         ui.horizontal(|ui| {
             if theme::primary(ui, tr("diag.export")).clicked()
-                && let Some(p) = rfd::FileDialog::new().set_file_name("rustclipper-diagnostico.txt").save_file()
+                && let Some(p) =
+                    rfd::FileDialog::new().set_file_name("rustclipper-diagnostico.txt").save_file()
             {
                 let r = std::fs::write(&p, report(core, hide)).map_err(Into::into);
                 if r.is_ok() {
@@ -150,7 +151,11 @@ fn report(core: &Core, hide: bool) -> String {
     }
     let _ = writeln!(s, "\n[monitors]");
     for m in &core.monitors {
-        let _ = writeln!(s, "{} {}x{} {:.2} Hz scale {} hdr {:?}", m.id, m.width, m.height, m.refresh_hz, m.scale, m.hdr);
+        let _ = writeln!(
+            s,
+            "{} {}x{} {:.2} Hz scale {} hdr {:?}",
+            m.id, m.width, m.height, m.refresh_hz, m.scale, m.hdr
+        );
     }
     let json = |v: serde_json::Result<String>| v.unwrap_or_else(|e| e.to_string());
     let _ = writeln!(s, "\n[status]\n{}", json(serde_json::to_string_pretty(&status)));

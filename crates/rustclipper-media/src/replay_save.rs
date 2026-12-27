@@ -15,8 +15,7 @@ pub fn partial_path(out: &Path) -> PathBuf {
 
 pub fn write_clip(clip: &Clip, container: Container, path: &Path) -> Result<()> {
     let w = MuxWriter::new(path, container, &clip.info)?;
-    clip.for_each::<WriteError>(|p: Packet| w.write(&p).map_err(WriteError))
-        .map_err(|e| e.0)?;
+    clip.for_each::<WriteError>(|p: Packet| w.write(&p).map_err(WriteError)).map_err(|e| e.0)?;
     w.finish(path)
 }
 

@@ -21,7 +21,10 @@ pub struct Limits {
 #[derive(Debug, Clone)]
 pub enum RecorderEvent {
     /// Parte concluída no disco, pronta para o remux.
-    PartDone { path: PathBuf, duration: i64 },
+    PartDone {
+        path: PathBuf,
+        duration: i64,
+    },
     Failed(String),
     Finished,
 }
@@ -50,7 +53,11 @@ pub type NextPath = Box<dyn FnMut() -> Result<PathBuf> + Send>;
 impl Recorder {
     /// `next_path` fornece o arquivo de cada parte. `start` é o instante do
     /// comando: frames anteriores a ele são ignorados.
-    pub fn start(start: i64, limits: Limits, next_path: NextPath) -> std::io::Result<(Self, Receiver<RecorderEvent>)> {
+    pub fn start(
+        start: i64,
+        limits: Limits,
+        next_path: NextPath,
+    ) -> std::io::Result<(Self, Receiver<RecorderEvent>)> {
         // Cerca de 10 s de pacotes a 60 FPS com áudio; absorve pausas do disco.
         let (tx, rx) = bounded(1500);
         let (etx, erx) = crossbeam_channel::unbounded();
@@ -87,9 +94,7 @@ impl Recorder {
     pub fn push(&self, ev: &StreamEvent) {
         if self.overflow.load(Relaxed) {
             match ev {
-                StreamEvent::Packet(p)
-                    if p.kind == TrackKind::Video && p.keyframe && self.tx.len() < 700 =>
-                {
+                StreamEvent::Packet(p) if p.kind == TrackKind::Video && p.keyframe && self.tx.len() < 700 => {
                     self.overflow.store(false, Relaxed)
                 }
                 StreamEvent::Packet(_) => return,
@@ -205,9 +210,7 @@ impl Writer {
     fn packet(&mut self, p: Packet) -> Result<()> {
         let key = p.kind == TrackKind::Video && p.keyframe;
         if let Some(pause) = &self.pause {
-            let resumed = pause
-                .until
-                .is_some_and(|t| key && p.pts >= (t - KEYFRAME_SLACK).max(pause.from));
+            let resumed = pause.until.is_some_and(|t| key && p.pts >= (t - KEYFRAME_SLACK).max(pause.from));
             if resumed {
                 if let Some(o) = &self.out {
                     // O keyframe entra exatamente onde o vídeo parou.

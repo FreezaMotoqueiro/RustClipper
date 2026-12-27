@@ -210,8 +210,16 @@ impl Library {
                 codec=?7, width=?8, height=?9, fps=?10, size=?11
              RETURNING id",
             params![
-                text(path)?, name, kind.as_str(), game, created, info.duration,
-                info.video_codec.as_deref().unwrap_or_default(), info.width, info.height, info.fps,
+                text(path)?,
+                name,
+                kind.as_str(),
+                game,
+                created,
+                info.duration,
+                info.video_codec.as_deref().unwrap_or_default(),
+                info.width,
+                info.height,
+                info.fps,
                 meta.len() as i64
             ],
             |r| r.get(0),
@@ -254,7 +262,10 @@ impl Library {
 
     pub fn count(&self, q: &Query) -> Result<usize> {
         let (sql, args) = Self::filter(q);
-        let n: i64 = self.db.query_row(&format!("SELECT count(*) FROM media{sql}"), params_from_iter(args), |r| r.get(0))?;
+        let n: i64 =
+            self.db.query_row(&format!("SELECT count(*) FROM media{sql}"), params_from_iter(args), |r| {
+                r.get(0)
+            })?;
         Ok(n as usize)
     }
 
@@ -276,8 +287,11 @@ impl Library {
     }
 
     pub fn games(&self) -> Result<Vec<(String, usize)>> {
-        let mut st = self.db.prepare("SELECT game, count(*) FROM media GROUP BY game ORDER BY game COLLATE NOCASE")?;
-        let v = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?.collect::<rusqlite::Result<_>>()?;
+        let mut st =
+            self.db.prepare("SELECT game, count(*) FROM media GROUP BY game ORDER BY game COLLATE NOCASE")?;
+        let v = st
+            .query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(v)
     }
 
@@ -296,11 +310,17 @@ impl Library {
 
     fn relocate(&self, item: &Item, target: &Path) -> Result<PathBuf> {
         if target.exists() {
-            bail!("já existe um arquivo chamado {}", target.file_name().unwrap_or_default().to_string_lossy());
+            bail!(
+                "já existe um arquivo chamado {}",
+                target.file_name().unwrap_or_default().to_string_lossy()
+            );
         }
         rustclipper_media::mux::move_file(&item.path, target)?;
         let name = target.file_name().unwrap_or_default().to_string_lossy();
-        self.db.execute("UPDATE media SET path=?2, name=?3 WHERE id=?1", params![item.id, text(target)?, name])?;
+        self.db.execute(
+            "UPDATE media SET path=?2, name=?3 WHERE id=?1",
+            params![item.id, text(target)?, name],
+        )?;
         Ok(target.into())
     }
 
@@ -360,7 +380,10 @@ impl Library {
                 Ok(_) => {}
                 // Só esquece quando a pasta raiz existe; um disco desconectado
                 // não pode apagar favoritos e proteções.
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound && (!p.starts_with(root) || root.is_dir()) => {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::NotFound
+                        && (!p.starts_with(root) || root.is_dir()) =>
+                {
                     if p.parent().is_some_and(Path::is_dir) || p.starts_with(root) {
                         self.forget(id)?;
                         removed += 1;
@@ -373,14 +396,20 @@ impl Library {
         for game in dirs(root) {
             let title = game.file_name().unwrap_or_default().to_string_lossy().into_owned();
             for sub in dirs(&game) {
-                let Some(kind) = MediaKind::from_folder(&sub.file_name().unwrap_or_default().to_string_lossy()) else {
+                let Some(kind) =
+                    MediaKind::from_folder(&sub.file_name().unwrap_or_default().to_string_lossy())
+                else {
                     continue;
                 };
                 for f in std::fs::read_dir(&sub).into_iter().flatten().flatten() {
                     let p = f.path();
                     let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
                     let empty = f.metadata().map(|m| m.len() == 0).unwrap_or(true);
-                    if seen.contains(&p) || empty || is_partial(&f.file_name().to_string_lossy()) || !EXTENSIONS.contains(&ext.as_str()) {
+                    if seen.contains(&p)
+                        || empty
+                        || is_partial(&f.file_name().to_string_lossy())
+                        || !EXTENSIONS.contains(&ext.as_str())
+                    {
                         continue;
                     }
                     let info = info::read(&p).unwrap_or_default();
@@ -402,7 +431,9 @@ impl Library {
     /// mais antigos que não são favoritos nem protegidos.
     pub fn over_limit(&self, limit: u64) -> Result<Vec<Item>> {
         let mut total = self.total_size()?;
-        let mut st = self.db.prepare("SELECT * FROM media WHERE NOT favorite AND NOT protected ORDER BY created, id")?;
+        let mut st = self
+            .db
+            .prepare("SELECT * FROM media WHERE NOT favorite AND NOT protected ORDER BY created, id")?;
         let mut out = vec![];
         for item in st.query_map([], row)? {
             if total <= limit {
@@ -454,7 +485,14 @@ mod tests {
         p
     }
     fn info(secs: i64) -> MediaInfo {
-        MediaInfo { duration: secs * 1_000_000_000, width: 1920, height: 1080, fps: 60.0, video_codec: Some("H.264".into()), audio: vec![] }
+        MediaInfo {
+            duration: secs * 1_000_000_000,
+            width: 1920,
+            height: 1080,
+            fps: 60.0,
+            video_codec: Some("H.264".into()),
+            audio: vec![],
+        }
     }
 
     #[test]
@@ -462,8 +500,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("v");
         let l = lib(dir.path());
-        let a = l.add(&file(&root, "Ação 100%", MediaKind::Replay, "um_dois.mp4", 10), MediaKind::Replay, "Ação 100%", &info(30)).unwrap();
-        let b = l.add(&file(&root, "Outro", MediaKind::Recording, "umXdois.mkv", 99), MediaKind::Recording, "Outro", &info(300)).unwrap();
+        let a = l
+            .add(
+                &file(&root, "Ação 100%", MediaKind::Replay, "um_dois.mp4", 10),
+                MediaKind::Replay,
+                "Ação 100%",
+                &info(30),
+            )
+            .unwrap();
+        let b = l
+            .add(
+                &file(&root, "Outro", MediaKind::Recording, "umXdois.mkv", 99),
+                MediaKind::Recording,
+                "Outro",
+                &info(300),
+            )
+            .unwrap();
         let find = |q: Query| l.list(&q, 0, 50).unwrap().iter().map(|i| i.id).collect::<Vec<_>>();
         let t = |s: &str| Query { text: s.into(), ..Default::default() };
         assert_eq!(find(t("um_dois")), [a], "curingas do SQL são literais");
@@ -474,7 +526,11 @@ mod tests {
         l.set_favorite(a, true).unwrap();
         assert_eq!(find(Query { favorites: true, ..Default::default() }), [a]);
         assert_eq!(l.total_size().unwrap(), 109);
-        assert_eq!(l.over_limit(20).unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), [b], "favorito é preservado");
+        assert_eq!(
+            l.over_limit(20).unwrap().iter().map(|i| i.id).collect::<Vec<_>>(),
+            [b],
+            "favorito é preservado"
+        );
         l.set_protected(b, true).unwrap();
         assert!(l.delete(b, true).is_err());
         assert!(l.over_limit(0).unwrap().is_empty());
@@ -504,7 +560,8 @@ mod tests {
         file(&root, "Jogo", MediaKind::Recording, "x.rcpart.mkv", 5);
         file(&root, "Jogo", MediaKind::Recording, "reservado.mp4", 0);
         file(&root, "Jogo", MediaKind::Recording, "notas.txt", 5);
-        std::fs::write(dir.path().join("db.sqlite3"), b"isto nao e um banco de dados sqlite, nem de longe").unwrap();
+        std::fs::write(dir.path().join("db.sqlite3"), b"isto nao e um banco de dados sqlite, nem de longe")
+            .unwrap();
         let l = lib(dir.path());
         assert_eq!(l.reindex(&root).unwrap(), (1, 0));
         assert_eq!(l.reindex(&root).unwrap(), (0, 0));
@@ -522,7 +579,11 @@ mod tests {
         let db = Connection::open(&path).unwrap();
         db.execute_batch(MIGRATIONS[0]).unwrap();
         db.pragma_update(None, "user_version", 1).unwrap();
-        db.execute("INSERT INTO media (path,name,kind,game,created,favorite) VALUES ('/a','a','replay','J',1,1)", []).unwrap();
+        db.execute(
+            "INSERT INTO media (path,name,kind,game,created,favorite) VALUES ('/a','a','replay','J',1,1)",
+            [],
+        )
+        .unwrap();
         drop(db);
         let l = lib(dir.path());
         let i = &l.list(&Query::default(), 0, 9).unwrap()[0];

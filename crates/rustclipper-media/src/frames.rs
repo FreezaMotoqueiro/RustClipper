@@ -74,10 +74,8 @@ impl Grabber {
         } else {
             gst::SeekFlags::KEY_UNIT | gst::SeekFlags::SNAP_BEFORE
         };
-        self.pipeline.seek_simple(
-            gst::SeekFlags::FLUSH | mode,
-            gst::ClockTime::from_nseconds(pos.max(0) as u64),
-        )?;
+        self.pipeline
+            .seek_simple(gst::SeekFlags::FLUSH | mode, gst::ClockTime::from_nseconds(pos.max(0) as u64))?;
         match self.sink.try_pull_preroll(gst::ClockTime::from_seconds(15)) {
             Some(s) => Frame::from_sample(&s),
             None => bail!(

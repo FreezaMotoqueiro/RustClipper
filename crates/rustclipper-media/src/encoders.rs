@@ -148,10 +148,9 @@ pub fn choose<'a>(list: &'a [Encoder], video: &Video) -> Result<&'a Encoder> {
 /// de memória comum.
 pub fn upload_chain(e: &Encoder) -> String {
     match e.family {
-        Family::Va => format!(
-            "videoconvert ! {} ! video/x-raw(memory:VAMemory),format=NV12",
-            va_postproc(&e.id)
-        ),
+        Family::Va => {
+            format!("videoconvert ! {} ! video/x-raw(memory:VAMemory),format=NV12", va_postproc(&e.id))
+        }
         _ => format!("videoconvert ! video/x-raw,format={}", raw_format(e)),
     }
 }
@@ -287,8 +286,7 @@ pub fn configure(el: &gst::Element, e: &Encoder, video: &Video, w: u32, h: u32) 
         }
         _ => {
             let _ = set("gop-size", gop.to_string()) || set("key-int-max", gop.to_string());
-            let _ = set("b-frames", video.b_frames.to_string())
-                || set("bframes", video.b_frames.to_string());
+            let _ = set("b-frames", video.b_frames.to_string()) || set("bframes", video.b_frames.to_string());
             let _ = set("bitrate", kbps.to_string());
             let _ = set("max-bitrate", peak.to_string());
             let mode = match rc {
@@ -323,10 +321,10 @@ pub fn audio_encoder(codec: AudioCodec, kbps: u32) -> Result<String> {
                 format!("{n} bitrate={bps} ! aacparse ! audio/mpeg,mpegversion=4,stream-format=raw")
             })
         }
-        AudioCodec::Opus => gstutil::first_available(&["opusenc"])
-            .map(|n| format!("{n} bitrate={bps} ! opusparse")),
-        AudioCodec::Flac => gstutil::first_available(&["flacenc"])
-            .map(|n| format!("{n} ! flacparse")),
+        AudioCodec::Opus => {
+            gstutil::first_available(&["opusenc"]).map(|n| format!("{n} bitrate={bps} ! opusparse"))
+        }
+        AudioCodec::Flac => gstutil::first_available(&["flacenc"]).map(|n| format!("{n} ! flacparse")),
     };
     match found {
         Some(s) => Ok(s),

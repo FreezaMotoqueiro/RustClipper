@@ -222,7 +222,13 @@ pub fn tile(ui: &mut Ui, core: &mut Core, item: &Item, w: f32) -> Response {
     let line = if r.hovered() || r.has_focus() { theme::ACCENT } else { theme::BORDER };
     p.rect_stroke(img, 6.0, Stroke::new(1.0, line), StrokeKind::Inside);
     if item.duration > 0 {
-        badge(p, img.right_bottom() - vec2(6.0, 6.0), Align2::RIGHT_BOTTOM, &clock(item.duration as f64 / 1e9), theme::TEXT);
+        badge(
+            p,
+            img.right_bottom() - vec2(6.0, 6.0),
+            Align2::RIGHT_BOTTOM,
+            &clock(item.duration as f64 / 1e9),
+            theme::TEXT,
+        );
     }
     let mut corner = img.left_top() + vec2(6.0, 6.0);
     if item.favorite {
@@ -232,7 +238,12 @@ pub fn tile(ui: &mut Ui, core: &mut Core, item: &Item, w: f32) -> Response {
     if item.protected {
         let r = Rect::from_min_size(corner, vec2(20.0, 18.0));
         p.rect_filled(r, 4.0, Color32::from_black_alpha(190));
-        theme::icon(p, Rect::from_center_size(r.center(), Vec2::splat(12.0)), theme::Icon::Lock, theme::WARNING);
+        theme::icon(
+            p,
+            Rect::from_center_size(r.center(), Vec2::splat(12.0)),
+            theme::Icon::Lock,
+            theme::WARNING,
+        );
     }
     let text = |y: f32, s: String, size: f32, color: Color32| {
         let g = WidgetText::from(RichText::new(s).size(size).color(color)).into_galley(

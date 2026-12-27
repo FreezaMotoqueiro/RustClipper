@@ -25,12 +25,26 @@ pub enum Source {
     X11Window(u64),
     /// Fluxo autorizado pelo XDG Desktop Portal.
     #[cfg(unix)]
-    PipeWire { fd: Arc<std::os::fd::OwnedFd>, node: u32, size: Option<(u32, u32)> },
+    PipeWire {
+        fd: Arc<std::os::fd::OwnedFd>,
+        node: u32,
+        size: Option<(u32, u32)>,
+    },
     /// Monitor do Windows, com recorte opcional relativo a ele.
-    WinMonitor { handle: u64, crop: Option<Rect>, size: (u32, u32) },
-    WinWindow { handle: u64, size: (u32, u32) },
+    WinMonitor {
+        handle: u64,
+        crop: Option<Rect>,
+        size: (u32, u32),
+    },
+    WinWindow {
+        handle: u64,
+        size: (u32, u32),
+    },
     #[cfg(any(test, feature = "synthetic-source"))]
-    Synthetic { width: u32, height: u32 },
+    Synthetic {
+        width: u32,
+        height: u32,
+    },
 }
 
 impl Source {
@@ -82,8 +96,7 @@ impl Source {
             ),
             Self::WinMonitor { .. } | Self::WinWindow { .. } => {
                 let api = if matches!(self, Self::WinWindow { .. }) { "wgc" } else { "dxgi" };
-                let rate =
-                    fps.map(|f| format!(",framerate={f}/1")).unwrap_or_default();
+                let rate = fps.map(|f| format!(",framerate={f}/1")).unwrap_or_default();
                 format!(
                     "d3d11screencapturesrc name={name} capture-api={api} show-cursor={cursor} \
                      ! video/x-raw(memory:D3D11Memory){rate}"
@@ -147,7 +160,11 @@ pub struct Placed {
 pub enum Input {
     Single(Source),
     /// Vários monitores em um único vídeo.
-    Combined { items: Vec<Placed>, width: u32, height: u32 },
+    Combined {
+        items: Vec<Placed>,
+        width: u32,
+        height: u32,
+    },
 }
 
 impl Input {
@@ -174,8 +191,13 @@ pub struct CaptureSpec {
 pub enum CaptureEvent {
     /// A captura parou e não vai se recuperar sozinha.
     Failed(String),
-    AudioLost { key: String, error: String },
-    AudioRestored { key: String },
+    AudioLost {
+        key: String,
+        error: String,
+    },
+    AudioRestored {
+        key: String,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -248,12 +270,7 @@ fn crop_to_aspect(src: (u32, u32), out: (u32, u32)) -> Rect {
     let (sw, sh) = (src.0 as u64, src.1 as u64);
     let (ow, oh) = (out.0 as u64, out.1 as u64);
     let (w, h) = if sw * oh > sh * ow { (sh * ow / oh, sh) } else { (sw, sw * oh / ow) };
-    Rect {
-        x: ((sw - w) / 2) as i32,
-        y: ((sh - h) / 2) as i32,
-        width: even(w as u32),
-        height: even(h as u32),
-    }
+    Rect { x: ((sw - w) / 2) as i32, y: ((sh - h) / 2) as i32, width: even(w as u32), height: even(h as u32) }
 }
 
 struct Path {
@@ -283,9 +300,13 @@ fn paths(spec: &CaptureSpec, src: (u32, u32), out: (u32, u32), crop: Option<Rect
 
     let mut list = Vec::new();
     if windows {
-        let gpu = format!("d3d11convert add-borders={borders} ! video/x-raw(memory:D3D11Memory),format=NV12,{size}");
+        let gpu = format!(
+            "d3d11convert add-borders={borders} ! video/x-raw(memory:D3D11Memory),format=NV12,{size}"
+        );
         let crop = crop.map(|c| cropper(src, c)).unwrap_or_default();
-        if matches!(enc.family, Family::NvidiaD3d11 | Family::Amf | Family::Qsv | Family::MediaFoundation) && crop.is_empty() {
+        if matches!(enc.family, Family::NvidiaD3d11 | Family::Amf | Family::Qsv | Family::MediaFoundation)
+            && crop.is_empty()
+        {
             list.push(Path { label: "D3D11 (sem cópia)", chain: format!("{rate} ! {gpu}") });
         }
         list.push(Path {
@@ -299,7 +320,10 @@ fn paths(spec: &CaptureSpec, src: (u32, u32), out: (u32, u32), crop: Option<Rect
         return list;
     }
 
-    let va = format!("{} add-borders={borders} ! video/x-raw(memory:VAMemory),format=NV12,{size}", va_postproc(&enc.id));
+    let va = format!(
+        "{} add-borders={borders} ! video/x-raw(memory:VAMemory),format=NV12,{size}",
+        va_postproc(&enc.id)
+    );
     if pipewire && crop.is_none() {
         match enc.family {
             Family::Va => list.push(Path {
@@ -320,10 +344,9 @@ fn paths(spec: &CaptureSpec, src: (u32, u32), out: (u32, u32), crop: Option<Rect
     // Para o PipeWire, `video/x-raw` pede memória comum explicitamente.
     let raw = if pipewire { "video/x-raw ! " } else { "" };
     match enc.family {
-        Family::Va => list.push(Path {
-            label: "memória → VA-API",
-            chain: format!("{raw}{rate} ! {crop}{va}"),
-        }),
+        Family::Va => {
+            list.push(Path { label: "memória → VA-API", chain: format!("{raw}{rate} ! {crop}{va}") })
+        }
         Family::Nvidia if gstutil::has("cudaconvertscale") => list.push(Path {
             label: "memória → CUDA → NVENC",
             chain: format!(
@@ -462,12 +485,11 @@ impl Capture {
         count_frames(&pipeline, &enc, &counters)?;
 
         let titles = plan.map(|a| a.tracks()).unwrap_or_default();
-        let assembler =
-            Arc::new(Mutex::new(Assembler {
-                slots: vec![None; titles.len() + 1],
-                current: None,
-                epoch: gstutil::clock_now(),
-            }));
+        let assembler = Arc::new(Mutex::new(Assembler {
+            slots: vec![None; titles.len() + 1],
+            current: None,
+            epoch: gstutil::clock_now(),
+        }));
         let (first_tx, first_rx) = bounded::<()>(1);
         for track in 0..=titles.len() {
             let name = if track == 0 { "v".to_string() } else { format!("a{}", track - 1) };
@@ -482,10 +504,8 @@ impl Capture {
                 gst_app::AppSinkCallbacks::builder()
                     .new_sample(move |s| {
                         let sample = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                        let base = pipe
-                            .upgrade()
-                            .and_then(|p| p.base_time())
-                            .map_or(0, |t| t.nseconds() as i64);
+                        let base =
+                            pipe.upgrade().and_then(|p| p.base_time()).map_or(0, |t| t.nseconds() as i64);
                         let Some(p) = to_packet(&sample, track, kind, base, default_duration) else {
                             return Ok(gst::FlowSuccess::Ok);
                         };
@@ -601,9 +621,7 @@ impl Capture {
     pub fn stats(&self) -> Stats {
         let c = &self.counters;
         let (captured, delivered) = (c.captured.load(Relaxed), c.delivered.load(Relaxed));
-        let rate = |n: &str| {
-            self.pipeline.by_name("rate").map_or(0, |r| r.property::<u64>(n))
-        };
+        let rate = |n: &str| self.pipeline.by_name("rate").map_or(0, |r| r.property::<u64>(n));
         Stats {
             captured,
             encoded: c.encoded.load(Relaxed),
@@ -628,7 +646,13 @@ impl Drop for Capture {
 
 impl Assembler {
     /// Atualiza a descrição da faixa; devolve o conjunto quando ele muda.
-    fn update(&mut self, s: &gst::Sample, track: usize, kind: TrackKind, title: &str) -> Option<Arc<StreamInfo>> {
+    fn update(
+        &mut self,
+        s: &gst::Sample,
+        track: usize,
+        kind: TrackKind,
+        title: &str,
+    ) -> Option<Arc<StreamInfo>> {
         let caps = s.caps()?.to_string();
         if self.slots[track].as_ref().is_some_and(|t| t.caps == caps) {
             return None;
@@ -731,9 +755,8 @@ fn spawn_bus(
                         && !o.has_as_ancestor(&p) => {}
                 gst::MessageView::Error(e) => {
                     let text = describe_error(e);
-                    let audio = e.src().and_then(|o| {
-                        sources.lock().as_mut().and_then(|s| s.detach_failed(o, &text))
-                    });
+                    let audio =
+                        e.src().and_then(|o| sources.lock().as_mut().and_then(|s| s.detach_failed(o, &text)));
                     match audio {
                         Some(key) => {
                             levels.lock().remove(&key);
@@ -775,13 +798,15 @@ fn bus_pipeline(msg: &gst::Message) -> Option<gst::Pipeline> {
 
 /// Dimensões de uma janela, obtidas do primeiro frame.
 fn probe_size(s: &Source) -> Result<(u32, u32)> {
-    let p = Owned(launch(&format!("{} ! appsink name=o sync=false max-buffers=1", s.element("src", false, None)))?);
+    let p = Owned(launch(&format!(
+        "{} ! appsink name=o sync=false max-buffers=1",
+        s.element("src", false, None)
+    ))?);
     s.apply(&child(&*p, "src")?)?;
     p.set_state(gst::State::Playing)?;
     let sink: gst_app::AppSink = child(&*p, "o")?;
-    let sample = sink
-        .try_pull_sample(gst::ClockTime::from_seconds(5))
-        .context("a janela não forneceu imagem")?;
+    let sample =
+        sink.try_pull_sample(gst::ClockTime::from_seconds(5)).context("a janela não forneceu imagem")?;
     let i = gst_video::VideoInfo::from_caps(sample.caps().context("caps")?)?;
     Ok((i.width(), i.height()))
 }
@@ -800,6 +825,9 @@ mod tests {
         assert_eq!(output_size((1080, 1920), hd, Fit::Pad), (1920, 1080), "vertical ganha barras");
         assert_eq!(output_size((1367, 769), None, Fit::Pad), (1366, 768));
         assert_eq!(output_size((3440, 1440), hd, Fit::Crop), (1920, 1080));
-        assert_eq!(crop_to_aspect((3440, 1440), (1920, 1080)), Rect { x: 440, y: 0, width: 2560, height: 1440 });
+        assert_eq!(
+            crop_to_aspect((3440, 1440), (1920, 1080)),
+            Rect { x: 440, y: 0, width: 2560, height: 1440 }
+        );
     }
 }

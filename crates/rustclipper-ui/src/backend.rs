@@ -29,7 +29,10 @@ pub enum Update {
     Interrupted(Vec<Interrupted>),
     Preview(ColorImage),
     /// Falha de um comando; as configurações locais podem ter sido recusadas.
-    Failed { settings: bool, text: String },
+    Failed {
+        settings: bool,
+        text: String,
+    },
 }
 
 pub struct Backend {

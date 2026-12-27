@@ -4,7 +4,9 @@
 use crate::protocol::{Command, Reply};
 use anyhow::{Context, Result, bail};
 use interprocess::local_socket::prelude::*;
-use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Listener, ListenerOptions, Name, Stream};
+use interprocess::local_socket::{
+    GenericFilePath, GenericNamespaced, Listener, ListenerOptions, Name, Stream,
+};
 use rustclipper_core::dirs::AppDirs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -23,7 +25,9 @@ pub fn app_dirs() -> Result<AppDirs> {
 fn socket_path(dirs: &AppDirs) -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {
         // Uma instância isolada não pode disputar o endereço da principal.
-        Some(d) if std::env::var_os("RUSTCLIPPER_HOME").is_none() => PathBuf::from(d).join("rustclipper.sock"),
+        Some(d) if std::env::var_os("RUSTCLIPPER_HOME").is_none() => {
+            PathBuf::from(d).join("rustclipper.sock")
+        }
         _ => dirs.state.join("rustclipper.sock"),
     }
 }

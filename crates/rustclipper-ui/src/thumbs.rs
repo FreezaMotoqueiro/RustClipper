@@ -62,15 +62,7 @@ impl Thumbs {
                 tracing::error!("thread de miniaturas: {e}");
             }
         }
-        Self {
-            dirs,
-            wanted,
-            rx,
-            ready: HashMap::new(),
-            frame: vec![],
-            queued: HashSet::new(),
-            tick: 0,
-        }
+        Self { dirs, wanted, rx, ready: HashMap::new(), frame: vec![], queued: HashSet::new(), tick: 0 }
     }
 
     /// Miniatura do item, se já estiver pronta; senão, pede por ela.

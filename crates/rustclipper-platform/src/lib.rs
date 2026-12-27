@@ -1,8 +1,8 @@
 //! Integração com o sistema: monitores, janelas, portais, atalhos globais,
 //! bandeja, notificações, inicialização automática e detecção de jogos.
 
-pub mod autostart;
 pub mod audio_apps;
+pub mod autostart;
 pub mod games;
 pub mod hotkeys;
 pub mod icon;

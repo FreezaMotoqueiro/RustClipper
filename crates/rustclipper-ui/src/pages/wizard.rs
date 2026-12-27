@@ -54,7 +54,9 @@ impl Wizard {
                 } else if theme::primary(ui, tr("wizard.next")).clicked() {
                     self.step += 1;
                 }
-                if self.step == 0 && ui.button(tr("wizard.quick")).on_hover_text(tr("wizard.quick_hint")).clicked() {
+                if self.step == 0
+                    && ui.button(tr("wizard.quick")).on_hover_text(tr("wizard.quick_hint")).clicked()
+                {
                     self.step = STEPS - 1;
                 }
             });
@@ -125,7 +127,14 @@ impl Wizard {
                 hotkey_field::list(
                     ui,
                     core,
-                    &["save_replay", "toggle_recording", "toggle_pause", "screenshot", "toggle_microphone", "toggle_replay"],
+                    &[
+                        "save_replay",
+                        "toggle_recording",
+                        "toggle_pause",
+                        "screenshot",
+                        "toggle_microphone",
+                        "toggle_replay",
+                    ],
                 );
             }),
             _ => {

@@ -68,9 +68,8 @@ impl Player {
                 })
                 .build(),
         );
-        let pipeline = Owned(
-            playbin.downcast::<gst::Pipeline>().map_err(|_| anyhow::anyhow!("playbin inválido"))?,
-        );
+        let pipeline =
+            Owned(playbin.downcast::<gst::Pipeline>().map_err(|_| anyhow::anyhow!("playbin inválido"))?);
         pipeline.set_state(gst::State::Paused)?;
         Ok(Self {
             pipeline,

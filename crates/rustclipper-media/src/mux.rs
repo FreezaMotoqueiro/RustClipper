@@ -36,9 +36,8 @@ impl MuxWriter {
                 }
             };
             // A fila é limitada; quem escreve espera em vez de acumular RAM.
-            desc += &format!(
-                " appsrc name=t{i} format=time block=true max-bytes=67108864 ! queue ! mux.{pad}"
-            );
+            desc +=
+                &format!(" appsrc name=t{i} format=time block=true max-bytes=67108864 ! queue ! mux.{pad}");
         }
         let pipeline = Owned(launch(&desc)?);
         child::<gst::Element>(&*pipeline, "out")?.set_property("location", path);
@@ -62,7 +61,11 @@ impl MuxWriter {
             tracks.push(src);
         }
         if pipeline.set_state(gst::State::Playing).is_err() {
-            bail!("{}", crate::gstutil::bus_error(&pipeline).unwrap_or_else(|| "não foi possível criar o arquivo".into()));
+            bail!(
+                "{}",
+                crate::gstutil::bus_error(&pipeline)
+                    .unwrap_or_else(|| "não foi possível criar o arquivo".into())
+            );
         }
         Ok(Self { pipeline, tracks, offset: Mutex::new(None) })
     }

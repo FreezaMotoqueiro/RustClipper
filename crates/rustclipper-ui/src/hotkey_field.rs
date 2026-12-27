@@ -55,7 +55,9 @@ pub fn list(ui: &mut Ui, core: &mut Core, actions: &[&str]) {
         } else {
             match &state {
                 Some(Status::Failed(e)) if !current.is_empty() => format!("{}: {e}", tr("hotkey.failed")),
-                Some(Status::Active(k)) if !k.is_empty() && !k.eq_ignore_ascii_case(&current) && core.is_wayland() => {
+                Some(Status::Active(k))
+                    if !k.is_empty() && !k.eq_ignore_ascii_case(&current) && core.is_wayland() =>
+                {
                     format!("{}: {}", tr("hotkey.system"), pretty(k))
                 }
                 _ => String::new(),
@@ -63,7 +65,10 @@ pub fn list(ui: &mut Ui, core: &mut Core, actions: &[&str]) {
         };
         let mine = capturing.as_deref() == Some(*action);
         theme::row(ui, &label, &hint, |ui| {
-            if !current.is_empty() && !mine && theme::icon_button(ui, theme::Icon::Close, tr("hotkey.clear"), 30.0).clicked() {
+            if !current.is_empty()
+                && !mine
+                && theme::icon_button(ui, theme::Icon::Close, tr("hotkey.clear"), 30.0).clicked()
+            {
                 core.settings.hotkeys.insert(action.to_string(), String::new());
             }
             let text = if mine {

@@ -51,7 +51,10 @@ impl Drop for SegmentFile {
 enum Body {
     Ram(Arc<Vec<Packet>>),
     /// Metadados em RAM (com `data` vazio) e conteúdo no arquivo, em ordem.
-    Disk { meta: Arc<Vec<(Packet, usize)>>, file: Arc<SegmentFile> },
+    Disk {
+        meta: Arc<Vec<(Packet, usize)>>,
+        file: Arc<SegmentFile>,
+    },
 }
 
 /// Segmento fechado.
@@ -198,10 +201,7 @@ fn write_segment(path: &Path, seg: &Segment, used: &Arc<AtomicU64>) -> std::io::
         let _ = std::fs::remove_file(path);
         return Err(e);
     }
-    let meta = packets
-        .iter()
-        .map(|p| (Packet { data: Bytes::new(), ..p.clone() }, p.data.len()))
-        .collect();
+    let meta = packets.iter().map(|p| (Packet { data: Bytes::new(), ..p.clone() }, p.data.len())).collect();
     used.fetch_add(seg.bytes, Ordering::Relaxed);
     let file = Arc::new(SegmentFile { path: path.into(), bytes: seg.bytes, disk_used: used.clone() });
     *seg.body.lock() = Body::Disk { meta: Arc::new(meta), file };
@@ -315,13 +315,13 @@ impl ReplayBuffer {
                 continue;
             }
             ram += seg.bytes;
-            if ram > keep_in_ram && !seg.spilling.swap(true, Ordering::AcqRel) {
-                if let Err(TrySendError::Full(s) | TrySendError::Disconnected(s)) =
+            if ram > keep_in_ram
+                && !seg.spilling.swap(true, Ordering::AcqRel)
+                && let Err(TrySendError::Full(s) | TrySendError::Disconnected(s)) =
                     sp.tx.try_send(seg.clone())
-                {
-                    s.spilling.store(false, Ordering::Release);
-                    break;
-                }
+            {
+                s.spilling.store(false, Ordering::Release);
+                break;
             }
         }
     }

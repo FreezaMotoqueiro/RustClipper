@@ -148,7 +148,8 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Quit => Command::Shutdown,
     };
     // Ligar algo inicia o processo de captura; o resto exige que ele exista.
-    if matches!(command, Command::SetReplay(Some(true)) | Command::StartRecording | Command::ToggleRecording) {
+    if matches!(command, Command::SetReplay(Some(true)) | Command::StartRecording | Command::ToggleRecording)
+    {
         if !settings::load(&dirs.settings_file()).settings.first_run_done {
             bail!(tr("error.setup_first"));
         }
@@ -158,7 +159,16 @@ fn run(cli: Cli) -> Result<()> {
         Reply::Text(t) => println!("{t}"),
         Reply::Monitors(list) => {
             for m in list {
-                println!("{}\t{}\t{}x{}+{}+{}\t{:.2} Hz", m.id, m.label(), m.width, m.height, m.x, m.y, m.refresh_hz);
+                println!(
+                    "{}\t{}\t{}x{}+{}+{}\t{:.2} Hz",
+                    m.id,
+                    m.label(),
+                    m.width,
+                    m.height,
+                    m.x,
+                    m.y,
+                    m.refresh_hz
+                );
             }
         }
         Reply::Encoders(list) => {
@@ -189,7 +199,12 @@ fn print_status(s: &Status) {
     println!("{}: {replay}", tr("nav.replay"));
     let recording = match s.recording {
         RecordingState::Stopped => tr("common.off").to_string(),
-        _ => format!("{:?} {} {}", s.recording, clock(s.recorded_ms as f64 / 1000.0), human_bytes(s.recorded_bytes)),
+        _ => format!(
+            "{:?} {} {}",
+            s.recording,
+            clock(s.recorded_ms as f64 / 1000.0),
+            human_bytes(s.recorded_bytes)
+        ),
     };
     println!("{}: {recording}", tr("state.recording"));
     for o in &s.outputs {

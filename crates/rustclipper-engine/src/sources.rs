@@ -217,9 +217,16 @@ pub fn build(
         }
         SourceMode::Region => {
             let r = clamp_region(s.capture.region, first.width, first.height)?;
-            vec![target("main", first.id.clone(), Input::Single(monitor_source(session, first, Some(r))), None)]
+            vec![target(
+                "main",
+                first.id.clone(),
+                Input::Single(monitor_source(session, first, Some(r))),
+                None,
+            )]
         }
-        _ => vec![target("main", first.id.clone(), Input::Single(monitor_source(session, first, None)), None)],
+        _ => {
+            vec![target("main", first.id.clone(), Input::Single(monitor_source(session, first, None)), None)]
+        }
     })
 }
 

@@ -55,7 +55,11 @@ pub fn apply(ctx: &Context) {
         for (w, bg, line) in [
             (&mut v.widgets.noninteractive, CARD, BORDER),
             (&mut v.widgets.inactive, HOVER, BORDER),
-            (&mut v.widgets.hovered, Color32::from_rgb(0x2A, 0x2A, 0x2A), Color32::from_rgb(0x44, 0x44, 0x44)),
+            (
+                &mut v.widgets.hovered,
+                Color32::from_rgb(0x2A, 0x2A, 0x2A),
+                Color32::from_rgb(0x44, 0x44, 0x44),
+            ),
             (&mut v.widgets.active, Color32::from_rgb(0x30, 0x30, 0x30), ACCENT),
             (&mut v.widgets.open, HOVER, ACCENT),
         ] {
@@ -136,7 +140,8 @@ pub fn row<R>(ui: &mut Ui, label: &str, hint: &str, add: impl FnOnce(&mut Ui) ->
 pub fn primary(ui: &mut Ui, text: &str) -> Response {
     ui.scope(|ui| {
         let w = &mut ui.visuals_mut().widgets;
-        for (state, c) in [(&mut w.inactive, ACCENT), (&mut w.hovered, ACCENT_HOVER), (&mut w.active, ACCENT)] {
+        for (state, c) in [(&mut w.inactive, ACCENT), (&mut w.hovered, ACCENT_HOVER), (&mut w.active, ACCENT)]
+        {
             state.weak_bg_fill = c;
             state.bg_stroke = Stroke::NONE;
         }
@@ -180,7 +185,11 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     if r.has_focus() {
         p.rect_stroke(rect.expand(2.0), 13.0, Stroke::new(1.0, TEXT), StrokeKind::Outside);
     }
-    p.circle_filled(pos2(egui::lerp(rect.left() + 11.0..=rect.right() - 11.0, t), rect.center().y), 8.0, TEXT);
+    p.circle_filled(
+        pos2(egui::lerp(rect.left() + 11.0..=rect.right() - 11.0, t), rect.center().y),
+        8.0,
+        TEXT,
+    );
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -411,7 +420,12 @@ pub fn icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             }
         }
         Icon::Fullscreen => {
-            for (x, y, dx, dy) in [(2.5, 2.5, 4.0, 4.0), (15.5, 2.5, -4.0, 4.0), (2.5, 15.5, 4.0, -4.0), (15.5, 15.5, -4.0, -4.0)] {
+            for (x, y, dx, dy) in [
+                (2.5, 2.5, 4.0, 4.0),
+                (15.5, 2.5, -4.0, 4.0),
+                (2.5, 15.5, 4.0, -4.0),
+                (15.5, 15.5, -4.0, -4.0),
+            ] {
                 line(&[(x + dx, y), (x, y), (x, y + dy)]);
             }
         }

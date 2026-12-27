@@ -112,12 +112,8 @@ impl Reader {
         let open = Arc::new(AtomicUsize::new(0));
         let failure: Arc<Mutex<Option<String>>> = Arc::default();
         let audio_seen = Arc::new(AtomicUsize::new(0));
-        let (weak, video, audio, tracks) = (
-            pipeline.0.downgrade(),
-            layout.video.clone(),
-            layout.audio.clone(),
-            layout.tracks.clone(),
-        );
+        let (weak, video, audio, tracks) =
+            (pipeline.0.downgrade(), layout.video.clone(), layout.audio.clone(), layout.tracks.clone());
         let (o, fail) = (open.clone(), failure.clone());
         let video_seen = Arc::new(AtomicBool::new(false));
         let (seen_v, seen_a) = (video_seen.clone(), audio_seen.clone());
@@ -172,7 +168,14 @@ impl Reader {
         };
         let t = |v: i64| gst::ClockTime::from_nseconds(v.max(0) as u64);
         pipeline
-            .seek(1.0, gst::SeekFlags::FLUSH | flags, gst::SeekType::Set, t(range.start), gst::SeekType::Set, t(range.end))
+            .seek(
+                1.0,
+                gst::SeekFlags::FLUSH | flags,
+                gst::SeekType::Set,
+                t(range.start),
+                gst::SeekType::Set,
+                t(range.end),
+            )
             .context("o arquivo não permite avançar até o trecho")?;
         Ok(Self { pipeline, rx, open })
     }
@@ -221,7 +224,9 @@ fn attach(p: &gst::Pipeline, pad: &gst::Pad, chain: &str, track: usize, tx: Send
     let count = if chain.is_empty() { 0 } else { 8 };
     let sep = if chain.is_empty() { "" } else { " ! " };
     let bin = gst::parse::bin_from_description(
-        &format!("queue max-size-buffers={count} max-size-bytes=67108864 max-size-time=0{sep}{chain} ! appsink name=s sync=false max-buffers=4"),
+        &format!(
+            "queue max-size-buffers={count} max-size-bytes=67108864 max-size-time=0{sep}{chain} ! appsink name=s sync=false max-buffers=4"
+        ),
         true,
     )?;
     let sink: gst_app::AppSink = child(&bin, "s")?;
@@ -246,7 +251,8 @@ fn attach(p: &gst::Pipeline, pad: &gst::Pad, chain: &str, track: usize, tx: Send
 
 fn discard(p: &gst::Pipeline, pad: &gst::Pad) -> Result<()> {
     // A fila descarta sem bloquear o demuxer enquanto o resto é preparado.
-    let s = gst::parse::bin_from_description("queue leaky=downstream ! fakesink sync=false async=false", true)?;
+    let s =
+        gst::parse::bin_from_description("queue leaky=downstream ! fakesink sync=false async=false", true)?;
     p.add(&s)?;
     s.sync_state_with_parent()?;
     pad.link(&s.static_pad("sink").context("pad")?)?;
@@ -263,7 +269,13 @@ fn stream_time(s: &gst::Sample) -> Option<i64> {
     }
 }
 
-fn transform_chain(crop: Option<Rect>, src: (u32, u32), size: Option<(u32, u32)>, fps: Option<u32>, format: &str) -> String {
+fn transform_chain(
+    crop: Option<Rect>,
+    src: (u32, u32),
+    size: Option<(u32, u32)>,
+    fps: Option<u32>,
+    format: &str,
+) -> String {
     let mut c = String::from("videoconvertscale ! video/x-raw,format=I420");
     if let Some(r) = crop {
         let (x, y) = (r.x.max(0) as u32, r.y.max(0) as u32);
@@ -323,7 +335,13 @@ pub(crate) fn decode_ranges_rgba(
 
 /// Executa a exportação. `out` já deve estar reservado; o resultado só ocupa
 /// esse nome depois de validado.
-pub fn run(input: &Path, out: &Path, job: &Job, cancel: &Cancel, progress: Progress) -> Result<crate::info::MediaInfo> {
+pub fn run(
+    input: &Path,
+    out: &Path,
+    job: &Job,
+    cancel: &Cancel,
+    progress: Progress,
+) -> Result<crate::info::MediaInfo> {
     if job.ranges.iter().all(|r| r.is_empty()) {
         bail!("nenhum trecho selecionado");
     }
@@ -346,7 +364,13 @@ pub fn run(input: &Path, out: &Path, job: &Job, cancel: &Cancel, progress: Progr
 }
 
 /// Remux sem recodificar, preservando todas as faixas.
-pub fn remux(input: &Path, out: &Path, container: Container, cancel: &Cancel, progress: Progress) -> Result<crate::info::MediaInfo> {
+pub fn remux(
+    input: &Path,
+    out: &Path,
+    container: Container,
+    cancel: &Cancel,
+    progress: Progress,
+) -> Result<crate::info::MediaInfo> {
     // Arquivos interrompidos podem não informar a duração.
     let job = Job {
         ranges: vec![Range { start: 0, end: i64::MAX / 4 }],
@@ -391,7 +415,9 @@ fn copy(input: &Path, tmp: &Path, job: &Job, cancel: &Cancel, progress: Progress
         reader.run(cancel, |track, s| {
             let kind = if track == 0 { TrackKind::Video } else { TrackKind::Audio };
             let Some(at) = stream_time(&s) else { return Ok(true) };
-            let Some(mut p) = crate::capture::to_packet(&s, track, kind, 0, if track == 0 { frame } else { 0 }) else {
+            let Some(mut p) =
+                crate::capture::to_packet(&s, track, kind, 0, if track == 0 { frame } else { 0 })
+            else {
                 return Ok(true);
             };
             if slots[track].is_none() {
@@ -462,10 +488,16 @@ struct Collector {
     error: Option<String>,
 }
 
-fn transcode(input: &Path, tmp: &Path, job: &Job, t: &Transcode, cancel: &Cancel, progress: Progress) -> Result<()> {
+fn transcode(
+    input: &Path,
+    tmp: &Path,
+    job: &Job,
+    t: &Transcode,
+    cancel: &Cancel,
+    progress: Progress,
+) -> Result<()> {
     let info = crate::info::read(input)?;
-    let picked: Vec<usize> =
-        job.audio_tracks.clone().unwrap_or_else(|| (0..info.audio.len()).collect());
+    let picked: Vec<usize> = job.audio_tracks.clone().unwrap_or_else(|| (0..info.audio.len()).collect());
     if picked.iter().any(|i| *i >= info.audio.len()) {
         bail!("faixa de áudio inexistente");
     }
@@ -529,7 +561,8 @@ fn transcode(input: &Path, tmp: &Path, job: &Job, t: &Transcode, cancel: &Cancel
             gst_app::AppSinkCallbacks::builder()
                 .new_sample(move |s| {
                     let s = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                    let Some(p) = crate::capture::to_packet(&s, i, kind, 0, 1_000_000_000 / fps as i64) else {
+                    let Some(p) = crate::capture::to_packet(&s, i, kind, 0, 1_000_000_000 / fps as i64)
+                    else {
                         return Ok(gst::FlowSuccess::Ok);
                     };
                     let caps = s.caps().map(|c| c.to_string()).unwrap_or_default();
@@ -544,9 +577,8 @@ fn transcode(input: &Path, tmp: &Path, job: &Job, t: &Transcode, cancel: &Cancel
                 .build(),
         );
     }
-    enc.set_state(gst::State::Playing).map_err(|_| {
-        anyhow!(bus_error(&enc).unwrap_or_else(|| "o codificador não iniciou".into()))
-    })?;
+    enc.set_state(gst::State::Playing)
+        .map_err(|_| anyhow!(bus_error(&enc).unwrap_or_else(|| "o codificador não iniciou".into())))?;
 
     let total = job.ranges.iter().map(|r| r.len()).sum::<i64>().max(1);
     let frame = 1_000_000_000 / fps as i64;

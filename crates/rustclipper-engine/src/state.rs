@@ -44,7 +44,12 @@ pub(crate) enum Msg {
     Encoders(Vec<Encoder>),
     #[cfg(target_os = "linux")]
     Cast(Result<rustclipper_platform::portal::ScreenCast>),
-    Media { kind: MediaKind, game: String, result: Result<(PathBuf, MediaInfo)>, note: Option<String> },
+    Media {
+        kind: MediaKind,
+        game: String,
+        result: Result<(PathBuf, MediaInfo)>,
+        note: Option<String>,
+    },
 }
 
 /// Estado lido pelos clientes sem passar pela thread do motor.
@@ -615,7 +620,9 @@ impl Engine {
                 });
                 ok
             }
-            Command::Interrupted => Ok(Reply::Interrupted(self.interrupted.iter().map(journal::describe).collect())),
+            Command::Interrupted => {
+                Ok(Reply::Interrupted(self.interrupted.iter().map(journal::describe).collect()))
+            }
             Command::Recover(id) => match self.take_interrupted(&id) {
                 Some(e) => {
                     let (t, j, g) = (self.tx.clone(), self.journal.clone(), CountGuard::new(&self.finishing));
@@ -652,8 +659,13 @@ impl Engine {
                 ok
             }
             // Respondidos em `server::serve`.
-            Command::Status { .. } | Command::Monitors | Command::Windows | Command::AudioDevices
-            | Command::AudioApps | Command::Encoders | Command::Preview => ok,
+            Command::Status { .. }
+            | Command::Monitors
+            | Command::Windows
+            | Command::AudioDevices
+            | Command::AudioApps
+            | Command::Encoders
+            | Command::Preview => ok,
         })
     }
 
@@ -780,7 +792,8 @@ impl Engine {
         if let Some(active) = &self.active
             && !self.outputs.is_empty()
         {
-            let no_track = wanted.audio.microphone.enabled && !self.outputs.iter().any(|o| o.capture.has_audio("mic"));
+            let no_track =
+                wanted.audio.microphone.enabled && !self.outputs.iter().any(|o| o.capture.has_audio("mic"));
             let changed = capture_part(active) != capture_part(&wanted) || no_track;
             // Reiniciar durante uma gravação a dividiria; a mudança espera.
             if changed && self.recording.is_none() {
@@ -959,7 +972,8 @@ impl Engine {
         self.cast = None;
         // O token guardado vale para o mesmo tipo de escolha feita antes.
         let first = self.cast_kind.is_none();
-        let token = std::fs::read_to_string(self.token_file()).ok().filter(|_| first || self.cast_kind == Some(kind));
+        let token =
+            std::fs::read_to_string(self.token_file()).ok().filter(|_| first || self.cast_kind == Some(kind));
         self.cast_kind = Some(kind);
         self.cast_pending = true;
         let tx = self.tx.clone();
@@ -1064,7 +1078,10 @@ impl Engine {
                         let d = rustclipper_core::estimate::clock(secs as f64);
                         // Histórico menor que o pedido é informado, não é erro.
                         let short = secs + 1 < job.wanted as i64;
-                        tr_with(if short { "event.replay_short" } else { "event.replay_saved" }, &[("duration", &d)])
+                        tr_with(
+                            if short { "event.replay_short" } else { "event.replay_saved" },
+                            &[("duration", &d)],
+                        )
                     });
                     let _ = tx.send(Msg::Media { kind: MediaKind::Replay, game: game.clone(), result, note });
                 }
@@ -1130,7 +1147,13 @@ impl Engine {
                 let ctx = NameContext { when: chrono::Local::now(), ..ctx.clone() };
                 let output = naming::reserve(&dir, &template, &ctx, container.ext())?;
                 let part = output.with_extension("rcpart.mkv");
-                let entry = Entry { id: format!("{id}-{key}-{n}"), part: part.clone(), output, container, game: game.clone() };
+                let entry = Entry {
+                    id: format!("{id}-{key}-{n}"),
+                    part: part.clone(),
+                    output,
+                    container,
+                    game: game.clone(),
+                };
                 journal.begin(&entry)?;
                 Ok(part)
             });
@@ -1242,15 +1265,20 @@ impl Engine {
         });
     }
 
-    fn media_done(&mut self, kind: MediaKind, game: &str, result: Result<(PathBuf, MediaInfo)>, note: Option<String>) {
+    fn media_done(
+        &mut self,
+        kind: MediaKind,
+        game: &str,
+        result: Result<(PathBuf, MediaInfo)>,
+        note: Option<String>,
+    ) {
         match result {
             Ok((path, info)) => {
                 self.media_revision += 1;
-                let added = Library::open(&self.dirs.database(), &self.dirs.thumbnails())
-                    .and_then(|l| {
-                        l.add(&path, kind, game, &info)?;
-                        self.clean(&l)
-                    });
+                let added = Library::open(&self.dirs.database(), &self.dirs.thumbnails()).and_then(|l| {
+                    l.add(&path, kind, game, &info)?;
+                    self.clean(&l)
+                });
                 if let Err(e) = added {
                     // O arquivo existe; a galeria o encontra ao reindexar.
                     tracing::error!("biblioteca: {e:#}");
@@ -1352,7 +1380,8 @@ impl Engine {
                 s.bitrate_kbps = (now.bytes - old.bytes) as f64 * 8.0 / 1000.0 / elapsed;
                 s.average_kbps = now.bytes as f64 * 8.0 / 1000.0 / o.started.elapsed().as_secs_f64();
                 (s.captured, s.encoded, s.lost) = (now.captured, now.encoded, now.lost);
-                (s.duplicated, s.skipped, s.latency_ms) = (now.duplicated, now.skipped, now.encode_latency_ms);
+                (s.duplicated, s.skipped, s.latency_ms) =
+                    (now.duplicated, now.skipped, now.encode_latency_ms);
                 o.sampled = (Instant::now(), now);
             }
         }
@@ -1426,7 +1455,8 @@ impl Engine {
             self.stop_recording();
         }
         self.space_warned = low;
-        let overloaded = self.hubs.values().any(|h| h.0.lock().recorder.as_ref().is_some_and(|r| r.overloaded()));
+        let overloaded =
+            self.hubs.values().any(|h| h.0.lock().recorder.as_ref().is_some_and(|r| r.overloaded()));
         if overloaded && !self.overload_warned {
             self.say(tr("event.overloaded"), true);
         }
@@ -1492,7 +1522,8 @@ impl Engine {
             s.audio_errors = o.capture.audio_errors();
         }
         if let Some(a) = &self.active {
-            s.restart_pending = self.recording.is_some() && capture_part(a) != capture_part(&self.effective());
+            s.restart_pending =
+                self.recording.is_some() && capture_part(a) != capture_part(&self.effective());
         }
         self.update_tray(&s);
         let mut shared = self.shared.status.lock();
@@ -1597,7 +1628,14 @@ impl SaveJob {
     }
 
     /// Recodifica para começar exatamente no instante pedido.
-    fn write_exact(&self, clip: &Clip, enc: &Encoder, container: Container, out: &Path, lead: i64) -> Result<MediaInfo> {
+    fn write_exact(
+        &self,
+        clip: &Clip,
+        enc: &Encoder,
+        container: Container,
+        out: &Path,
+        lead: i64,
+    ) -> Result<MediaInfo> {
         std::fs::create_dir_all(&self.cache)?;
         let tmp = naming::reserve(
             &self.cache,
@@ -1665,7 +1703,8 @@ fn take_screenshot(
         let source = sources::still(s, session)?;
         screenshot::capture(&source, s.screenshot.cursor, f, s.screenshot.quality, &out)
     };
-    let result = shoot().and_then(|()| rustclipper_media::info::read(&out).context("a imagem gerada é inválida"));
+    let result =
+        shoot().and_then(|()| rustclipper_media::info::read(&out).context("a imagem gerada é inválida"));
     if result.is_err() {
         let _ = std::fs::remove_file(&out);
     }

@@ -33,7 +33,12 @@ impl Video {
         let monitor = ctx.input(|i| i.viewport().monitor_size).unwrap_or(vec2(1920.0, 1080.0));
         let k = ctx.pixels_per_point();
         let max = ((monitor.x * k) as u32, (monitor.y * k) as u32);
-        Ok(Self { player: Player::open(&item.path, max, item.fps, notify)?, texture: None, volume: 1.0, muted: false })
+        Ok(Self {
+            player: Player::open(&item.path, max, item.fps, notify)?,
+            texture: None,
+            volume: 1.0,
+            muted: false,
+        })
     }
 
     /// Processa eventos e atualiza a textura.
@@ -59,7 +64,11 @@ impl Video {
         ui.scope(|ui| {
             ui.spacing_mut().slider_width = 80.0;
             let mut v = self.volume as f32;
-            if ui.add(Slider::new(&mut v, 0.0..=1.0).show_value(false)).on_hover_text(tr("audio.volume")).changed() {
+            if ui
+                .add(Slider::new(&mut v, 0.0..=1.0).show_value(false))
+                .on_hover_text(tr("audio.volume"))
+                .changed()
+            {
                 self.volume = v as f64;
                 self.player.set_volume(self.volume);
             }
@@ -193,7 +202,13 @@ impl Viewer {
             Content::Picture(p) => p.draw(ui, area),
             Content::Failed(e) => {
                 let text = format!("{}\n{e}", tr("player.failed"));
-                ui.painter().text(area.center(), Align2::CENTER_CENTER, text, FontId::proportional(13.0), theme::WARNING);
+                ui.painter().text(
+                    area.center(),
+                    Align2::CENTER_CENTER,
+                    text,
+                    FontId::proportional(13.0),
+                    theme::WARNING,
+                );
             }
             Content::Video(v) => {
                 if v.draw(ui, area).is_none() {

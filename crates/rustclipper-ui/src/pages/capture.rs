@@ -53,7 +53,9 @@ pub fn source_card(ui: &mut Ui, core: &mut Core) {
                 if ui.button(tr("capture.refresh")).clicked() {
                     core.backend.refresh_sources();
                 }
-                if core.settings.capture.mode != SourceMode::Window && ui.button(tr("capture.identify")).clicked() {
+                if core.settings.capture.mode != SourceMode::Window
+                    && ui.button(tr("capture.identify")).clicked()
+                {
                     ui.data_mut(|d| d.insert_temp(Id::unique("identify"), Instant::now()));
                 }
             });
@@ -82,7 +84,13 @@ fn preview(ui: &mut Ui, core: &mut Core) {
     }
     if core.status.outputs.is_empty() {
         let text = tr("capture.preview_off");
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(13.0), theme::MUTED);
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            FontId::proportional(13.0),
+            theme::MUTED,
+        );
         return;
     }
     core.backend.want_preview();
@@ -126,7 +134,13 @@ fn layout(ui: &mut Ui, core: &mut Core) {
         resp.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, on, m.label()));
         let p = ui.painter();
         p.rect_filled(r, 5.0, if on { theme::ACCENT.gamma_multiply(0.25) } else { theme::CARD });
-        let line = if on { theme::ACCENT } else if resp.hovered() { theme::MUTED } else { theme::BORDER };
+        let line = if on {
+            theme::ACCENT
+        } else if resp.hovered() {
+            theme::MUTED
+        } else {
+            theme::BORDER
+        };
         p.rect_stroke(r, 5.0, Stroke::new(if on { 2.0 } else { 1.0 }, line), StrokeKind::Inside);
         let clip = p.with_clip_rect(r);
         clip.text(
@@ -136,12 +150,24 @@ fn layout(ui: &mut Ui, core: &mut Core) {
             FontId::new(22.0, FontFamily::Name("bold".into())),
             theme::TEXT,
         );
-        clip.text(r.center() + vec2(0.0, 14.0), Align2::CENTER_CENTER, m.label(), FontId::proportional(11.5), theme::TEXT);
+        clip.text(
+            r.center() + vec2(0.0, 14.0),
+            Align2::CENTER_CENTER,
+            m.label(),
+            FontId::proportional(11.5),
+            theme::TEXT,
+        );
         let mut details = format!("{}×{}", m.width, m.height);
         if m.refresh_hz > 0.0 {
             details += &format!(" · {:.0} Hz", m.refresh_hz);
         }
-        clip.text(r.center() + vec2(0.0, 30.0), Align2::CENTER_CENTER, details, FontId::proportional(10.5), theme::MUTED);
+        clip.text(
+            r.center() + vec2(0.0, 30.0),
+            Align2::CENTER_CENTER,
+            details,
+            FontId::proportional(10.5),
+            theme::MUTED,
+        );
         let c = &mut core.settings.capture;
         if resp.clicked() && !wayland {
             if !multi {
@@ -173,7 +199,8 @@ fn layout(ui: &mut Ui, core: &mut Core) {
         }
         resp.on_hover_text(monitor_details(m));
     }
-    if combined && !core.settings.capture.layout.is_empty() && ui.button(tr("capture.reset_layout")).clicked() {
+    if combined && !core.settings.capture.layout.is_empty() && ui.button(tr("capture.reset_layout")).clicked()
+    {
         core.settings.capture.layout.clear();
     }
 }
@@ -198,10 +225,8 @@ fn snap(r: Area, others: &[Area]) -> (i32, i32) {
         targets.iter().copied().filter(|t| (t - v).abs() <= NEAR).min_by_key(|t| (t - v).abs()).unwrap_or(v)
     };
     let (w, h) = (r.width as i32, r.height as i32);
-    let xs: Vec<i32> = others
-        .iter()
-        .flat_map(|o| [o.x, o.x + o.width as i32, o.x - w, o.x + o.width as i32 - w])
-        .collect();
+    let xs: Vec<i32> =
+        others.iter().flat_map(|o| [o.x, o.x + o.width as i32, o.x - w, o.x + o.width as i32 - w]).collect();
     let ys: Vec<i32> = others
         .iter()
         .flat_map(|o| [o.y, o.y + o.height as i32, o.y - h, o.y + o.height as i32 - h])
@@ -424,7 +449,8 @@ pub fn audio_card(ui: &mut Ui, core: &mut Core) {
             }
         });
         for (key, e) in &core.status.audio_errors {
-            let source = rustclipper_core::i18n::tr_dyn(&format!("audio.{}", key.trim_end_matches(char::is_numeric)));
+            let source =
+                rustclipper_core::i18n::tr_dyn(&format!("audio.{}", key.trim_end_matches(char::is_numeric)));
             ui.colored_label(theme::WARNING, format!("{source}: {}", e.lines().next().unwrap_or_default()));
         }
     });
@@ -443,7 +469,9 @@ fn audio_source(ui: &mut Ui, core: &mut Core, mic: bool) {
     theme::row(ui, tr("audio.device"), "", |ui| {
         theme::combo(ui, key, &mut s.device, &ids, |d| match d {
             None => tr("audio.default").into(),
-            Some(id) => devices.iter().find(|d| d.id == *id).map_or(tr("audio.missing").into(), |d| d.name.clone()),
+            Some(id) => {
+                devices.iter().find(|d| d.id == *id).map_or(tr("audio.missing").into(), |d| d.name.clone())
+            }
         })
     });
     theme::row(ui, tr("audio.volume"), "", |ui| {
@@ -456,7 +484,13 @@ fn audio_source(ui: &mut Ui, core: &mut Core, mic: bool) {
     if let Some(db) = core.status.audio_levels.get(key) {
         // −60 dB a 0 dB na escala visível.
         let level = ((db + 60.0) / 60.0).clamp(0.0, 1.0) as f32;
-        let color = if *db > -3.0 { theme::RECORDING } else if *db > -12.0 { theme::WARNING } else { theme::SUCCESS };
+        let color = if *db > -3.0 {
+            theme::RECORDING
+        } else if *db > -12.0 {
+            theme::WARNING
+        } else {
+            theme::SUCCESS
+        };
         theme::bar(ui, level, color, 5.0);
     }
     ui.add_space(4.0);
@@ -498,7 +532,8 @@ pub fn quality_card(ui: &mut Ui, core: &mut Core) {
                 }
             }
         }
-        let audio = if s.audio.system.enabled || s.audio.microphone.enabled { s.audio.bitrate_kbps } else { 0 };
+        let audio =
+            if s.audio.system.enabled || s.audio.microphone.enabled { s.audio.bitrate_kbps } else { 0 };
         let kbps = s.video.target_kbps(w, h);
         if s.video.rate_control != RateControl::Cqp || s.video.quality != Quality::Custom {
             let hour = human_bytes(file_bytes(kbps, audio, 3600) * n);
@@ -558,7 +593,9 @@ pub fn storage_card(ui: &mut Ui, core: &mut Core) {
             ui.add(TextEdit::singleline(&mut s.storage.template).desired_width(230.0));
         });
         theme::row(ui, tr("storage.min_free"), "", |ui| {
-            ui.add(DragValue::new(&mut s.storage.min_free_mb).range(200..=1_000_000).suffix(" MB").speed(10.0));
+            ui.add(
+                DragValue::new(&mut s.storage.min_free_mb).range(200..=1_000_000).suffix(" MB").speed(10.0),
+            );
         });
         theme::row(ui, tr("video.container"), "", |ui| {
             let codec = s.video.codec;
@@ -588,14 +625,18 @@ pub fn advanced_card(ui: &mut Ui, core: &mut Core) {
         theme::row(ui, tr("video.keyframe"), tr("video.keyframe_hint"), |ui| {
             ui.add(DragValue::new(&mut s.video.keyframe_secs).range(0.25..=10.0).speed(0.05).suffix(" s"))
         });
-        theme::row(ui, tr("video.b_frames"), "", |ui| ui.add(DragValue::new(&mut s.video.b_frames).range(0..=4)));
+        theme::row(ui, tr("video.b_frames"), "", |ui| {
+            ui.add(DragValue::new(&mut s.video.b_frames).range(0..=4))
+        });
         theme::row(ui, tr("audio.codec"), "", |ui| {
             let c = s.video.container;
             let ok: Vec<_> = AudioCodec::ALL.iter().copied().filter(|a| c.supports_audio(*a)).collect();
             theme::combo(ui, "acodec", &mut s.audio.codec, &ok, |c| c.label().into())
         });
         theme::row(ui, tr("audio.bitrate"), "", |ui| {
-            theme::combo(ui, "abr", &mut s.audio.bitrate_kbps, &[96, 128, 160, 192, 256, 320], |b| format!("{b} kbps"))
+            theme::combo(ui, "abr", &mut s.audio.bitrate_kbps, &[96, 128, 160, 192, 256, 320], |b| {
+                format!("{b} kbps")
+            })
         });
         theme::row(ui, tr("audio.rate"), "", |ui| {
             theme::combo(ui, "asr", &mut s.audio.sample_rate, &[44_100, 48_000], |b| format!("{b} Hz"))

@@ -157,7 +157,10 @@ fn filter_chain(f: &MicFilters, rate: u32) -> String {
         s += "audiodynamic mode=compressor characteristics=soft-knee threshold=0.25 ratio=0.4 ! ";
     }
     if f.gain_db != 0.0 {
-        s += &format!("audioamplify clipping-method=clip amplification={:.4} ! ", 10f64.powf(f.gain_db / 20.0));
+        s += &format!(
+            "audioamplify clipping-method=clip amplification={:.4} ! ",
+            10f64.powf(f.gain_db / 20.0)
+        );
     }
     if f.limiter {
         s += "audiodynamic mode=compressor characteristics=hard-knee threshold=0.9 ratio=0 ! ";
@@ -166,9 +169,8 @@ fn filter_chain(f: &MicFilters, rate: u32) -> String {
 }
 
 fn build_input(input: &Input) -> Result<gst::Element> {
-    let make = |n: &str| {
-        gst::ElementFactory::make(n).build().with_context(|| format!("componente {n} ausente"))
-    };
+    let make =
+        |n: &str| gst::ElementFactory::make(n).build().with_context(|| format!("componente {n} ausente"));
     if cfg!(windows) {
         if let Input::System(d) | Input::Microphone(d) = input {
             let e = make("wasapi2src")?;
@@ -232,7 +234,13 @@ pub struct Sources {
 impl Sources {
     pub fn new(pipeline: &gst::Pipeline, plan: AudioPlan) -> Self {
         let own_tracks = plan.tracks().len() - 1;
-        Self { pipeline: pipeline.clone(), plan, own_tracks, attached: BTreeMap::new(), errors: BTreeMap::new() }
+        Self {
+            pipeline: pipeline.clone(),
+            plan,
+            own_tracks,
+            attached: BTreeMap::new(),
+            errors: BTreeMap::new(),
+        }
     }
 
     pub fn contains(&self, key: &str) -> bool {

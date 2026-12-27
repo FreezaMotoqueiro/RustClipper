@@ -75,7 +75,12 @@ pub fn pretty(text: &str) -> String {
         .join("+")
 }
 
-fn native(first: Bindings, rx: Receiver<Bindings>, status: Arc<Mutex<BTreeMap<String, Status>>>, on: OnHotkey) {
+fn native(
+    first: Bindings,
+    rx: Receiver<Bindings>,
+    status: Arc<Mutex<BTreeMap<String, Status>>>,
+    on: OnHotkey,
+) {
     let manager = match GlobalHotKeyManager::new() {
         Ok(m) => m,
         Err(e) => {
@@ -120,11 +125,13 @@ fn native(first: Bindings, rx: Receiver<Bindings>, status: Arc<Mutex<BTreeMap<St
     };
     apply(first);
     #[cfg(windows)]
-    message_loop(|| loop {
-        match rx.try_recv() {
-            Ok(b) => apply(b),
-            Err(crossbeam_channel::TryRecvError::Empty) => return true,
-            Err(crossbeam_channel::TryRecvError::Disconnected) => return false,
+    message_loop(|| {
+        loop {
+            match rx.try_recv() {
+                Ok(b) => apply(b),
+                Err(crossbeam_channel::TryRecvError::Empty) => return true,
+                Err(crossbeam_channel::TryRecvError::Disconnected) => return false,
+            }
         }
     });
     #[cfg(not(windows))]

@@ -19,8 +19,7 @@ pub enum MediaKind {
 }
 
 impl MediaKind {
-    pub const ALL: [Self; 5] =
-        [Self::Recording, Self::Replay, Self::Edited, Self::Screenshot, Self::Gif];
+    pub const ALL: [Self; 5] = [Self::Recording, Self::Replay, Self::Edited, Self::Screenshot, Self::Gif];
 
     pub fn folder(self) -> &'static str {
         match self {
@@ -92,9 +91,8 @@ pub fn sanitize(input: &str) -> String {
         return "_".into();
     }
     let stem = trimmed.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
-    let numbered = |p: &str| {
-        stem.strip_prefix(p).is_some_and(|r| r.len() == 1 && r.as_bytes()[0].is_ascii_digit())
-    };
+    let numbered =
+        |p: &str| stem.strip_prefix(p).is_some_and(|r| r.len() == 1 && r.as_bytes()[0].is_ascii_digit());
     if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") {
         return format!("_{trimmed}");
     }

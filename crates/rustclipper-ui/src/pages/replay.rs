@@ -27,7 +27,9 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
                         core.backend.send(Command::SaveReplay { seconds: None });
                     }
                     for (secs, label) in [(60, "1 min"), (30, "30 s"), (15, "15 s")] {
-                        if secs < s.replay_seconds && ui.button(label).on_hover_text(tr("replay.save_last")).clicked() {
+                        if secs < s.replay_seconds
+                            && ui.button(label).on_hover_text(tr("replay.save_last")).clicked()
+                        {
                             core.backend.send(Command::SaveReplay { seconds: Some(secs) });
                         }
                     }
@@ -71,7 +73,12 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
     theme::card(ui, tr("replay.behavior"), |ui| {
         let s = &mut core.settings;
         theme::toggle_row(ui, tr("startup.replay"), "", &mut s.startup.replay_on_start);
-        theme::toggle_row(ui, tr("startup.only_games"), tr("startup.only_games_hint"), &mut s.startup.replay_only_in_games);
+        theme::toggle_row(
+            ui,
+            tr("startup.only_games"),
+            tr("startup.only_games_hint"),
+            &mut s.startup.replay_only_in_games,
+        );
         theme::row(ui, tr("replay.precision"), tr("replay.precision_hint"), |ui| {
             theme::combo(ui, "save-mode", &mut s.replay.save_mode, SaveMode::ALL, |m| name("save_mode", m))
         });
@@ -115,9 +122,14 @@ pub fn storage_card(ui: &mut Ui, core: &mut Core) {
                 ui.add(DragValue::new(&mut r.disk_limit_mb).range(256..=1_000_000).suffix(" MB").speed(64.0))
             });
         }
-        let audio = if s.audio.system.enabled || s.audio.microphone.enabled { s.audio.bitrate_kbps } else { 0 };
-        let bytes = replay_bytes(s.video.target_kbps(w, h), audio, r.seconds, s.video.keyframe_secs as f64) * n as u64;
-        ui.label(tr_with("replay.estimate", &[("size", &human_bytes(bytes)), ("time", &clock(r.seconds as f64))]));
+        let audio =
+            if s.audio.system.enabled || s.audio.microphone.enabled { s.audio.bitrate_kbps } else { 0 };
+        let bytes = replay_bytes(s.video.target_kbps(w, h), audio, r.seconds, s.video.keyframe_secs as f64)
+            * n as u64;
+        ui.label(tr_with(
+            "replay.estimate",
+            &[("size", &human_bytes(bytes)), ("time", &clock(r.seconds as f64))],
+        ));
         let limit = match r.storage {
             ReplayStorage::Ram => r.ram_limit_mb,
             _ => r.disk_limit_mb,

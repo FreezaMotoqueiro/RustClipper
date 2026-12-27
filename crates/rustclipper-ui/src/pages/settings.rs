@@ -25,7 +25,9 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
                     theme::combo(ui, "image", &mut s.format, ImageFormat::ALL, |f| f.ext().to_uppercase())
                 });
                 if s.format != ImageFormat::Png {
-                    theme::row(ui, tr("screenshot.quality"), "", |ui| ui.add(Slider::new(&mut s.quality, 1..=100)));
+                    theme::row(ui, tr("screenshot.quality"), "", |ui| {
+                        ui.add(Slider::new(&mut s.quality, 1..=100))
+                    });
                 }
                 theme::toggle_row(ui, tr("capture.cursor"), "", &mut s.cursor);
             });
@@ -54,7 +56,12 @@ fn general(ui: &mut Ui, core: &mut Core) {
             theme::combo(ui, "language", &mut s.interface.language, Language::ALL, |l| name("language", l))
         });
         startup_rows(ui, s);
-        theme::toggle_row(ui, tr("startup.close_to_tray"), tr("startup.close_hint"), &mut s.startup.close_to_tray);
+        theme::toggle_row(
+            ui,
+            tr("startup.close_to_tray"),
+            tr("startup.close_hint"),
+            &mut s.startup.close_to_tray,
+        );
         theme::toggle_row(ui, tr("settings.detect_games"), tr("settings.detect_hint"), &mut s.detect_games);
     });
 }
