@@ -63,6 +63,9 @@ enum Cmd {
     Monitors,
     /// Lista os codificadores e o resultado do teste de cada um.
     Encoders,
+    /// Usado pelo processo de captura para testar codificadores.
+    #[command(hide = true)]
+    ProbeEncoders { ids: Vec<String> },
     /// Encerra o processo de captura, finalizando gravações em andamento.
     Quit,
 }
@@ -117,6 +120,11 @@ fn run(cli: Cli) -> Result<()> {
             logging::init(&dirs.logs(), "captura")?;
             tracing::info!(autostart, "processo de captura");
             return rustclipper_engine::run(dirs);
+        }
+        Cmd::ProbeEncoders { ids } => {
+            rustclipper_media::init()?;
+            rustclipper_media::encoders::probe_worker(&ids);
+            return Ok(());
         }
         Cmd::Status { json } => {
             let s = client.status(false)?;

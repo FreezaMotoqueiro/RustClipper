@@ -266,6 +266,23 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Testa os codificadores em outro processo, porque um driver com defeito pode
+/// derrubar quem o usa.
+fn detect_encoders() -> Vec<encoders::Encoder> {
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            tracing::warn!("teste de codificadores no próprio processo: {e}");
+            return encoders::detect();
+        }
+    };
+    encoders::detect_isolated(|ids| {
+        let mut c = std::process::Command::new(&exe);
+        c.arg("probe-encoders").args(ids);
+        c
+    })
+}
+
 impl Engine {
     pub fn new(dirs: AppDirs, shared: Arc<Shared>, tx: Sender<Msg>, rx: Receiver<Msg>) -> Result<Self> {
         let loaded = settings::load(&dirs.settings_file());
@@ -276,7 +293,7 @@ impl Engine {
 
         let t = tx.clone();
         spawn("probe", move || {
-            let found = encoders::detect();
+            let found = detect_encoders();
             rustclipper_platform::release_unused_memory();
             let _ = t.send(Msg::Encoders(found));
         });
@@ -618,7 +635,7 @@ impl Engine {
             Command::DetectEncoders => {
                 let t = self.tx.clone();
                 spawn("probe", move || {
-                    let found = encoders::detect();
+                    let found = detect_encoders();
                     rustclipper_platform::release_unused_memory();
                     let _ = t.send(Msg::Encoders(found));
                 });

@@ -11,7 +11,7 @@ Todas são decisões arquiteturais do RustClipper. A pesquisa que as apoia está
 | Buffer, multiplexação e recuperação próprios | replay e gravação precisam compartilhar pacotes, e o corte precisa ser exato | mais código para testar |
 | Dois processos | a janela pode fechar ou falhar sem perder a gravação; menos memória em segundo plano | protocolo local para manter |
 | egui com OpenGL | leve, sem navegador embutido, desenha só quando algo muda | componentes visuais feitos à mão |
-| Testar cada codificador codificando de verdade | um codificador pode existir e falhar no driver | alguns décimos de segundo ao iniciar |
+| Testar cada codificador codificando de verdade, em um processo separado | um codificador pode existir e falhar, travar ou derrubar o processo; isso aconteceu no Windows do CI | cerca de um segundo ao iniciar |
 | Sem x264/x265 no pacote do Windows | são GPL | sem placa compatível, usa Media Foundation ou OpenH264 |
 
 ## Tempo

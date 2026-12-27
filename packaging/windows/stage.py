@@ -50,9 +50,6 @@ def main() -> None:
                 queue.append(plugin)
             else:
                 print(f"aviso: plugin {name} não existe nesta versão", file=sys.stderr)
-        scanner = next(p for p in files if p.name == "gst-plugin-scanner.exe")
-        shutil.copy2(scanner, dest)
-        queue.append(scanner)
         queue += [p for n, p in available.items() if n.startswith(("vcruntime140", "msvcp140"))]
 
         seen: set[str] = set()

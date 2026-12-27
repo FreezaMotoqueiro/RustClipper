@@ -198,6 +198,14 @@ fn replay_and_recording_share_one_encoder() {
 
     let mp4 = dir.path().join("final.mp4");
     let m = remux(&done[0].0, &mp4, Container::Mp4, &Cancel::default(), &|_| {}).unwrap();
+    if (m.duration - i.duration).abs() > SECOND / 10 {
+        // Mostra qual trilha ficou maior.
+        for f in [&done[0].0, &mp4] {
+            let mut c = std::process::Command::new("ffprobe");
+            c.args(["-v", "error", "-show_entries", "stream=codec_type,start_time,duration,nb_frames"]);
+            println!("{f:?}\n{}", String::from_utf8_lossy(&c.arg(f).output().unwrap().stdout));
+        }
+    }
     close(m.duration, i.duration as f64 / 1e9, 0.1);
     assert_eq!(m.audio.len(), 3);
     ffmpeg_accepts(&mp4);

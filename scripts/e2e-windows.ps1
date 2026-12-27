@@ -21,6 +21,7 @@ function Need($Result, [string]$What) {
 Start-Process (Resolve-Path $Setup) "/S /D=$dir" -Wait
 if (-not (Test-Path $exe)) { throw 'o instalador não criou o executável' }
 Need (Run '--version') 'versão'
+Need (Run @('probe-encoders', 'svtav1enc')) 'AV1 pela CPU'
 
 New-Item -ItemType Directory -Force (Join-Path $env:RUSTCLIPPER_HOME 'config') | Out-Null
 @'

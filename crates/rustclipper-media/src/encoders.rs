@@ -1,10 +1,13 @@
 //! Catálogo de codificadores e verificação por codificação real.
 
 use crate::gstutil::{self, Owned, child, launch, try_set};
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use gst::prelude::*;
 use rustclipper_core::settings::{AudioCodec, Quality, RateControl, Video, VideoCodec};
 use serde::{Deserialize, Serialize};
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -117,28 +120,104 @@ pub fn list() -> Vec<Encoder> {
 
 /// Testa cada codificador com uma codificação real curta.
 pub fn detect() -> Vec<Encoder> {
-    let mut list = list();
-    tracing::info!(encoders = ?list.iter().map(|e| &e.id).collect::<Vec<_>>(), "codificadores registrados");
-    for e in &mut list {
-        e.error = probe_with_limit(e, PROBE_LIMIT).err().map(|e| format!("{e:#}"));
-        e.tested = true;
-        tracing::info!(encoder = %e.id, ok = e.error.is_none(), error = ?e.error, "teste de codificação");
-    }
-    list
+    detect_with(|ids, done| {
+        for e in list().iter().filter(|e| ids.contains(&e.id)) {
+            done(&e.id, probe(e, 640, 360, 30).err().map(|e| format!("{e:#}")));
+        }
+        Ok(())
+    })
 }
 
-/// Tempo máximo de um teste. Um driver com defeito pode nunca responder, e isso
-/// não pode impedir o uso dos outros codificadores.
-const PROBE_LIMIT: Duration = Duration::from_secs(8);
+/// Como [`detect`], mas testa em um processo filho criado por `command`, que
+/// deve chamar [`probe_worker`]. Um codificador ou driver que trave ou derrube
+/// o processo é marcado como inutilizável, e os outros continuam sendo testados.
+pub fn detect_isolated(command: impl Fn(&[String]) -> Command) -> Vec<Encoder> {
+    detect_with(|ids, done| {
+        let mut child = command(ids).stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let out = child.stdout.take().context("saída do teste")?;
+        std::thread::Builder::new().name("probe-reader".into()).spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        })?;
+        let mut pending = ids.iter();
+        let mut current = pending.next();
+        while let Some(id) = current {
+            match rx.recv_timeout(PROBE_LIMIT) {
+                // Bibliotecas de codecs também podem escrever na saída.
+                Ok(line) => {
+                    let Some((found, error)) =
+                        line.strip_prefix(PROBE_PREFIX).and_then(|l| l.split_once('\t'))
+                    else {
+                        continue;
+                    };
+                    if found == id {
+                        done(id, (!error.is_empty()).then(|| error.to_string()));
+                        current = pending.next();
+                    }
+                }
+                Err(e) => {
+                    let _ = child.kill();
+                    let status = child.wait()?;
+                    let why = match e {
+                        RecvTimeoutError::Timeout => format!("sem resposta em {} s", PROBE_LIMIT.as_secs()),
+                        RecvTimeoutError::Disconnected => format!("o teste foi interrompido ({status})"),
+                    };
+                    done(id, Some(why));
+                    return Ok(());
+                }
+            }
+        }
+        // Os resultados já chegaram; uma falha ao desmontar não importa.
+        let _ = child.kill();
+        child.wait()?;
+        Ok(())
+    })
+}
 
-/// Testa em outra thread, abandonada se passar do limite.
-fn probe_with_limit(e: &Encoder, limit: Duration) -> Result<()> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let encoder = e.clone();
-    std::thread::Builder::new().name("probe-encoder".into()).spawn(move || {
-        let _ = tx.send(probe(&encoder, 640, 360, 30));
-    })?;
-    rx.recv_timeout(limit).unwrap_or_else(|_| bail!("o teste não terminou em {} s", limit.as_secs()))
+/// Lado do processo filho de [`detect_isolated`].
+pub fn probe_worker(ids: &[String]) {
+    let all = list();
+    for id in ids {
+        let error = match all.iter().find(|e| &e.id == id) {
+            Some(e) => probe(e, 640, 360, 30).err().map(|e| format!("{e:#}")).unwrap_or_default(),
+            None => "não existe neste computador".into(),
+        };
+        println!("{PROBE_PREFIX}{id}\t{}", error.replace(['\n', '\r', '\t'], " "));
+    }
+}
+
+/// Tempo máximo de um teste. Um driver com defeito pode nunca responder.
+const PROBE_LIMIT: Duration = Duration::from_secs(10);
+const PROBE_PREFIX: &str = "rustclipper-probe:";
+
+/// Repete `run` com os codificadores ainda sem resultado até todos terem um.
+fn detect_with(run: impl Fn(&[String], &mut dyn FnMut(&str, Option<String>)) -> Result<()>) -> Vec<Encoder> {
+    let mut list = list();
+    loop {
+        let ids: Vec<String> = list.iter().filter(|e| !e.tested).map(|e| e.id.clone()).collect();
+        if ids.is_empty() {
+            return list;
+        }
+        let r = run(&ids, &mut |id, error| {
+            tracing::info!(encoder = id, ok = error.is_none(), ?error, "teste de codificação");
+            if let Some(e) = list.iter_mut().find(|e| e.id == id) {
+                e.error = error;
+                e.tested = true;
+            }
+        });
+        let stuck = list.iter().filter(|e| !e.tested).count() == ids.len();
+        if r.is_err() || stuck {
+            let why = r.err().map_or_else(|| "sem resultado".into(), |e| format!("{e:#}"));
+            tracing::error!("teste de codificadores: {why}");
+            for e in list.iter_mut().filter(|e| !e.tested) {
+                (e.error, e.tested) = (Some(why.clone()), true);
+            }
+        }
+    }
 }
 
 /// Escolhe o codificador: o manual, se funcionar; senão o primeiro da lista.
@@ -288,8 +367,9 @@ pub fn configure(el: &gst::Element, e: &Encoder, video: &Video, w: u32, h: u32) 
             set("preset", "10".into());
             set("target-bitrate", kbps.to_string());
             set("intra-period-length", (gop.saturating_sub(1)).to_string());
-            // Sem quadros de referência futuros: cada pacote tem um frame.
-            set("parameters-string", "pred-struct=1:tune=0".into());
+            // Sem quadros de referência futuros: cada pacote tem um frame. O
+            // SVT-AV1 só aceita esse modo com bitrate constante (rc=2).
+            set("parameters-string", "pred-struct=1:rc=2:tune=1".into());
         }
         "vp9enc" => {
             set("deadline", "1".into());
@@ -382,5 +462,31 @@ mod tests {
         broken.error = Some("falha".into());
         v.encoder = Some(broken.id.clone());
         assert!(choose(&[broken], &v).is_err(), "nunca troca em silêncio");
+    }
+
+    /// Um codificador que derruba o processo não pode esconder os outros.
+    #[cfg(unix)]
+    #[test]
+    fn crashing_encoder_is_isolated() {
+        crate::init().unwrap();
+        let ids: Vec<_> = list().into_iter().map(|e| e.id).collect();
+        assert!(ids.len() > 1, "{ids:?}");
+        let bad = ids[1].clone();
+        let found = detect_isolated(|ids| {
+            let mut script = String::from("echo ruído;");
+            for id in ids {
+                if *id == bad {
+                    script += "kill -SEGV $$;";
+                }
+                script += &format!("printf '{PROBE_PREFIX}{id}\\t\\n';");
+            }
+            let mut c = Command::new("sh");
+            c.args(["-c", &script]);
+            c
+        });
+        for e in found {
+            assert!(e.tested);
+            assert_eq!(e.error.is_some(), e.id == bad, "{e:?}");
+        }
     }
 }

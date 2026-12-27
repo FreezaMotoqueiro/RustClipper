@@ -16,7 +16,7 @@ nem em um computador físico.
 | Teste | Local |
 |---|---|
 | Formatação e clippy sem avisos | passou |
-| Unidade: core 24, plataforma 10, biblioteca 5, motor 4, mídia 3, interface 3, aplicativo 1 | 50 de 50 |
+| Unidade: core 24, plataforma 10, biblioteca 5, motor 4, mídia 4, interface 3, aplicativo 1 | 51 de 51 |
 | Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 6 de 6 |
 
 ## Ponta a ponta no Linux
