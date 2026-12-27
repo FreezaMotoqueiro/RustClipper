@@ -1,0 +1,25 @@
+[package]
+name = "rustclipper-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rustclipper-core.workspace = true
+rustclipper-media.workspace = true
+rustclipper-library.workspace = true
+rustclipper-platform.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+chrono.workspace = true
+interprocess = "2"
+sysinfo = { version = "0.38", default-features = false, features = ["system", "disk"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+rustclipper-media = { workspace = true, features = ["synthetic-source"] }

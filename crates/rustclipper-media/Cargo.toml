@@ -1,0 +1,34 @@
+[package]
+name = "rustclipper-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rustclipper-core.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+tracing.workspace = true
+bytes.workspace = true
+parking_lot.workspace = true
+crossbeam-channel.workspace = true
+gst.workspace = true
+gst-app.workspace = true
+gst-video.workspace = true
+gst-audio.workspace = true
+gst-pbutils.workspace = true
+gif = "0.14"
+color_quant = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Fonte sintética usada apenas pelos testes automatizados.
+synthetic-source = []
+
+[[test]]
+name = "pipeline"
+required-features = ["synthetic-source"]

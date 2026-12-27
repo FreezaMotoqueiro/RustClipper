@@ -1,0 +1,34 @@
+[package]
+name = "rustclipper-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rustclipper-core.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+global-hotkey = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = "4"
+ksni = { version = "0.4", features = ["blocking"] }
+ashpd = "0.14"
+x11rb = { version = "0.14", features = ["randr"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+futures-util = "0.3"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.29", default-features = false }
+windows = { version = "0.62" }
+winreg = "0.56"
+tauri-winrt-notification = "0.7"
+
+[dev-dependencies]
+tempfile.workspace = true

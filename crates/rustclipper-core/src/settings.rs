@@ -1,0 +1,742 @@
+//! Configurações persistentes: versionadas, validadas, com escrita atômica,
+//! backup da última versão válida e recuperação de arquivos corrompidos.
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub const SCHEMA: u32 = 1;
+pub const REPLAY_MIN_SECS: u32 = 15;
+pub const REPLAY_MAX_SECS: u32 = 900;
+pub const FPS_PRESETS: [u32; 12] = [24, 25, 30, 48, 50, 60, 90, 100, 120, 144, 165, 240];
+pub const REPLAY_PRESETS: [u32; 9] = [15, 30, 45, 60, 120, 180, 300, 600, 900];
+
+macro_rules! choice {
+    ($(#[$m:meta])* $name:ident { $first:ident $(, $rest:ident)* $(,)? }) => {
+        $(#[$m])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name { #[default] $first $(, $rest)* }
+        impl $name { pub const ALL: &'static [Self] = &[Self::$first $(, Self::$rest)*]; }
+    };
+}
+
+choice!(VideoCodec { H264, Hevc, Av1, Vp9 });
+choice!(AudioCodec { Aac, Opus, Flac });
+choice!(Container { Mp4, Mkv, Mov, Webm });
+choice!(Quality { Balanced, Economy, High, Ultra, Custom });
+choice!(RateControl { Vbr, Cbr, Cqp });
+choice!(ReplayStorage { Hybrid, Ram, Disk });
+choice!(SaveMode { Fast, Precise });
+choice!(
+    /// Como lidar com proporções diferentes entre a fonte e a saída.
+    Fit { Pad, Crop, Stretch }
+);
+choice!(
+    /// O que é capturado.
+    SourceMode { Monitor, SeparateMonitors, CombinedMonitors, Window, Region }
+);
+choice!(ImageFormat { Png, Jpeg, Webp });
+choice!(Language { System, PtBr, En });
+
+impl VideoCodec {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::H264 => "H.264",
+            Self::Hevc => "HEVC",
+            Self::Av1 => "AV1",
+            Self::Vp9 => "VP9",
+        }
+    }
+}
+impl AudioCodec {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Aac => "AAC",
+            Self::Opus => "Opus",
+            Self::Flac => "FLAC",
+        }
+    }
+}
+impl Container {
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Mkv => "mkv",
+            Self::Mov => "mov",
+            Self::Webm => "webm",
+        }
+    }
+    pub fn supports_video(self, c: VideoCodec) -> bool {
+        match self {
+            Self::Mkv => true,
+            Self::Mp4 => c != VideoCodec::Vp9,
+            Self::Mov => matches!(c, VideoCodec::H264 | VideoCodec::Hevc),
+            Self::Webm => matches!(c, VideoCodec::Av1 | VideoCodec::Vp9),
+        }
+    }
+    pub fn supports_audio(self, c: AudioCodec) -> bool {
+        match self {
+            Self::Mkv => true,
+            Self::Mp4 => c != AudioCodec::Flac,
+            Self::Mov => c == AudioCodec::Aac,
+            Self::Webm => c == AudioCodec::Opus,
+        }
+    }
+}
+impl ImageFormat {
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Capture {
+    pub mode: SourceMode,
+    /// Identificadores dos monitores escolhidos; vazio significa o principal.
+    pub monitors: Vec<String>,
+    /// Posições definidas pelo usuário para o modo combinado.
+    pub layout: BTreeMap<String, (i32, i32)>,
+    pub window: Option<u64>,
+    pub region: Rect,
+    pub cursor: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Video {
+    /// `None` mantém a resolução original.
+    pub resolution: Option<(u32, u32)>,
+    pub fit: Fit,
+    pub fps: u32,
+    /// Taxa variável: não duplica frames quando a imagem está parada.
+    pub vfr: bool,
+    pub codec: VideoCodec,
+    /// Nome do codificador escolhido manualmente; `None` é automático.
+    pub encoder: Option<String>,
+    pub quality: Quality,
+    pub rate_control: RateControl,
+    pub bitrate_kbps: u32,
+    pub max_bitrate_kbps: u32,
+    pub qp: u32,
+    pub keyframe_secs: f32,
+    pub b_frames: u32,
+    pub container: Container,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioSource {
+    pub enabled: bool,
+    /// Identificador do dispositivo; `None` segue o padrão do sistema.
+    pub device: Option<String>,
+    pub volume: f64,
+    pub offset_ms: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Audio {
+    pub system: AudioSource,
+    pub microphone: AudioSource,
+    /// Aplicativos capturados individualmente (nome do executável).
+    pub apps: Vec<String>,
+    pub separate_tracks: bool,
+    pub push_to_talk: bool,
+    pub codec: AudioCodec,
+    pub bitrate_kbps: u32,
+    pub sample_rate: u32,
+    pub filters: MicFilters,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MicFilters {
+    pub noise_suppression: bool,
+    pub noise_gate: bool,
+    pub compressor: bool,
+    pub limiter: bool,
+    pub high_pass: bool,
+    pub gain_db: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Replay {
+    pub seconds: u32,
+    pub storage: ReplayStorage,
+    pub ram_limit_mb: u32,
+    pub disk_limit_mb: u32,
+    pub save_mode: SaveMode,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Recording {
+    pub countdown_secs: u32,
+    /// Zero desativa cada um dos limites abaixo.
+    pub stop_after_secs: u32,
+    pub split_secs: u32,
+    pub split_mb: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Storage {
+    pub library: Option<PathBuf>,
+    pub cache: Option<PathBuf>,
+    pub template: String,
+    pub min_free_mb: u32,
+    /// Limpeza automática, somente com autorização explícita.
+    pub auto_clean: bool,
+    pub library_limit_gb: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Startup {
+    pub with_system: bool,
+    pub minimized: bool,
+    pub replay_on_start: bool,
+    pub replay_only_in_games: bool,
+    pub close_to_tray: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notifications {
+    pub enabled: bool,
+    pub during_games: bool,
+    pub sound: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Screenshot {
+    pub format: ImageFormat,
+    pub quality: u32,
+    pub cursor: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Interface {
+    pub language: Language,
+    pub gallery_sort: String,
+    pub gallery_list: bool,
+    pub thumbnail_width: f32,
+    pub window: Option<(f32, f32)>,
+}
+
+/// Ajustes específicos de um jogo. `None` herda o perfil global.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameProfile {
+    pub name: String,
+    /// Executáveis associados pelo usuário.
+    pub executables: Vec<String>,
+    pub steam_app_id: Option<u32>,
+    pub ignored: bool,
+    pub folder: Option<PathBuf>,
+    pub monitor: Option<String>,
+    pub resolution: Option<(u32, u32)>,
+    pub fps: Option<u32>,
+    pub codec: Option<VideoCodec>,
+    pub quality: Option<Quality>,
+    pub bitrate_kbps: Option<u32>,
+    pub replay_secs: Option<u32>,
+    pub microphone: Option<bool>,
+    pub auto_replay: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub schema: u32,
+    pub first_run_done: bool,
+    pub capture: Capture,
+    pub video: Video,
+    pub audio: Audio,
+    pub replay: Replay,
+    pub recording: Recording,
+    pub storage: Storage,
+    pub startup: Startup,
+    pub notifications: Notifications,
+    pub screenshot: Screenshot,
+    pub interface: Interface,
+    pub detect_games: bool,
+    /// Ação -> combinação ("Ctrl+Shift+KeyR"). Texto vazio desativa.
+    pub hotkeys: BTreeMap<String, String>,
+    pub games: Vec<GameProfile>,
+}
+
+impl Default for Capture {
+    fn default() -> Self {
+        Self {
+            mode: SourceMode::Monitor,
+            monitors: vec![],
+            layout: BTreeMap::new(),
+            window: None,
+            region: Rect::default(),
+            cursor: true,
+        }
+    }
+}
+impl Default for Video {
+    fn default() -> Self {
+        Self {
+            resolution: None,
+            fit: Fit::Pad,
+            fps: 60,
+            vfr: false,
+            codec: VideoCodec::H264,
+            encoder: None,
+            quality: Quality::Balanced,
+            rate_control: RateControl::Vbr,
+            bitrate_kbps: 20_000,
+            max_bitrate_kbps: 30_000,
+            qp: 23,
+            keyframe_secs: 1.0,
+            b_frames: 0,
+            container: Container::Mp4,
+        }
+    }
+}
+impl Default for AudioSource {
+    fn default() -> Self {
+        Self { enabled: false, device: None, volume: 1.0, offset_ms: 0 }
+    }
+}
+impl Default for Audio {
+    fn default() -> Self {
+        Self {
+            system: AudioSource { enabled: true, ..Default::default() },
+            microphone: AudioSource::default(),
+            apps: vec![],
+            separate_tracks: false,
+            push_to_talk: false,
+            codec: AudioCodec::Aac,
+            bitrate_kbps: 192,
+            sample_rate: 48_000,
+            filters: MicFilters::default(),
+        }
+    }
+}
+impl Default for Replay {
+    fn default() -> Self {
+        Self {
+            seconds: 60,
+            storage: ReplayStorage::Hybrid,
+            ram_limit_mb: 512,
+            disk_limit_mb: 16_000,
+            save_mode: SaveMode::Fast,
+        }
+    }
+}
+impl Default for Storage {
+    fn default() -> Self {
+        Self {
+            library: None,
+            cache: None,
+            template: crate::naming::DEFAULT_TEMPLATE.into(),
+            min_free_mb: 1_000,
+            auto_clean: false,
+            library_limit_gb: 100,
+        }
+    }
+}
+impl Default for Startup {
+    fn default() -> Self {
+        Self {
+            with_system: true,
+            minimized: true,
+            replay_on_start: true,
+            replay_only_in_games: false,
+            close_to_tray: true,
+        }
+    }
+}
+impl Default for Notifications {
+    fn default() -> Self {
+        Self { enabled: true, during_games: true, sound: false }
+    }
+}
+impl Default for Screenshot {
+    fn default() -> Self {
+        Self { format: ImageFormat::Png, quality: 90, cursor: false }
+    }
+}
+impl Default for Interface {
+    fn default() -> Self {
+        Self {
+            language: Language::System,
+            gallery_sort: "newest".into(),
+            gallery_list: false,
+            thumbnail_width: 240.0,
+            window: None,
+        }
+    }
+}
+
+/// Ações que aceitam atalho global, com a combinação inicial.
+pub const HOTKEY_ACTIONS: [(&str, &str); 13] = [
+    ("toggle_recording", "Ctrl+Shift+KeyR"),
+    ("save_replay", "Ctrl+Shift+KeyS"),
+    ("toggle_pause", "Ctrl+Shift+KeyP"),
+    ("screenshot", "Ctrl+Shift+F12"),
+    ("toggle_microphone", "Ctrl+Shift+KeyM"),
+    ("toggle_replay", "Ctrl+Shift+KeyI"),
+    ("save_replay_15", ""),
+    ("save_replay_30", ""),
+    ("save_replay_60", ""),
+    ("save_replay_300", ""),
+    ("open_gallery", ""),
+    ("push_to_talk", ""),
+    ("emergency_stop", ""),
+];
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            schema: SCHEMA,
+            first_run_done: false,
+            capture: Capture::default(),
+            video: Video::default(),
+            audio: Audio::default(),
+            replay: Replay::default(),
+            recording: Recording::default(),
+            storage: Storage::default(),
+            startup: Startup::default(),
+            notifications: Notifications::default(),
+            screenshot: Screenshot::default(),
+            interface: Interface::default(),
+            detect_games: true,
+            hotkeys: HOTKEY_ACTIONS.iter().map(|(a, k)| (a.to_string(), k.to_string())).collect(),
+            games: vec![],
+        }
+    }
+}
+
+impl Video {
+    /// Bitrate alvo em kbps. Os perfis escalam com pixels, FPS e codec; o
+    /// perfil personalizado usa o valor digitado.
+    pub fn target_kbps(&self, width: u32, height: u32) -> u32 {
+        if self.quality == Quality::Custom {
+            return self.bitrate_kbps;
+        }
+        // Bits por pixel para H.264; 0,10 equivale a ~12 Mbps em 1080p60.
+        let bpp = match self.quality {
+            Quality::Economy => 0.05,
+            Quality::Balanced => 0.10,
+            Quality::High => 0.18,
+            Quality::Ultra | Quality::Custom => 0.30,
+        };
+        let codec = match self.codec {
+            VideoCodec::H264 => 1.0,
+            VideoCodec::Hevc | VideoCodec::Vp9 => 0.7,
+            VideoCodec::Av1 => 0.6,
+        };
+        // Acima de 60 FPS os frames são mais parecidos e exigem menos bits.
+        let fps = if self.fps > 60 { 60.0 + (self.fps as f64 - 60.0) * 0.5 } else { self.fps as f64 };
+        ((width as f64 * height as f64 * fps * bpp * codec / 1000.0) as u32).clamp(1_000, 300_000)
+    }
+
+    pub fn peak_kbps(&self, width: u32, height: u32) -> u32 {
+        let target = self.target_kbps(width, height);
+        if self.quality == Quality::Custom {
+            self.max_bitrate_kbps.max(target)
+        } else {
+            target + target / 2
+        }
+    }
+}
+
+impl Settings {
+    /// Corrige valores fora dos limites e devolve a lista do que mudou.
+    pub fn validate(&mut self) -> Vec<String> {
+        let mut fixed = Vec::new();
+        let mut clamp = |name: &str, v: &mut u32, lo: u32, hi: u32| {
+            let c = (*v).clamp(lo, hi);
+            if c != *v {
+                fixed.push(format!("{name}: {} -> {c}", *v));
+                *v = c;
+            }
+        };
+        clamp("replay.seconds", &mut self.replay.seconds, REPLAY_MIN_SECS, REPLAY_MAX_SECS);
+        clamp("replay.ram_limit_mb", &mut self.replay.ram_limit_mb, 64, 65_536);
+        clamp("replay.disk_limit_mb", &mut self.replay.disk_limit_mb, 256, 1_000_000);
+        clamp("video.fps", &mut self.video.fps, 1, 480);
+        clamp("video.bitrate_kbps", &mut self.video.bitrate_kbps, 500, 500_000);
+        clamp("video.max_bitrate_kbps", &mut self.video.max_bitrate_kbps, 500, 800_000);
+        clamp("video.qp", &mut self.video.qp, 1, 51);
+        clamp("video.b_frames", &mut self.video.b_frames, 0, 4);
+        clamp("audio.bitrate_kbps", &mut self.audio.bitrate_kbps, 64, 512);
+        clamp("screenshot.quality", &mut self.screenshot.quality, 1, 100);
+        clamp("recording.countdown_secs", &mut self.recording.countdown_secs, 0, 60);
+        if !matches!(self.audio.sample_rate, 44_100 | 48_000) {
+            fixed.push("audio.sample_rate -> 48000".into());
+            self.audio.sample_rate = 48_000;
+        }
+        if !(0.25..=10.0).contains(&self.video.keyframe_secs) {
+            fixed.push("video.keyframe_secs -> 1".into());
+            self.video.keyframe_secs = 1.0;
+        }
+        for s in [&mut self.audio.system, &mut self.audio.microphone] {
+            if !(0.0..=4.0).contains(&s.volume) {
+                fixed.push("audio.volume -> 1".into());
+                s.volume = 1.0;
+            }
+            s.offset_ms = s.offset_ms.clamp(-2_000, 2_000);
+        }
+        if !self.audio.filters.gain_db.is_finite() {
+            self.audio.filters.gain_db = 0.0;
+        }
+        self.audio.filters.gain_db = self.audio.filters.gain_db.clamp(-20.0, 30.0);
+        if let Some((w, h)) = &mut self.video.resolution {
+            // 4:2:0 exige dimensões pares.
+            let ok = ((*w).clamp(128, 8192) & !1, (*h).clamp(128, 8192) & !1);
+            if ok != (*w, *h) {
+                fixed.push(format!("video.resolution: {w}x{h} -> {}x{}", ok.0, ok.1));
+                (*w, *h) = ok;
+            }
+        }
+        if !self.video.container.supports_video(self.video.codec) {
+            fixed.push(format!("container -> mkv ({})", self.video.codec.label()));
+            self.video.container = Container::Mkv;
+        }
+        if !self.video.container.supports_audio(self.audio.codec) {
+            self.audio.codec =
+                if self.video.container == Container::Webm { AudioCodec::Opus } else { AudioCodec::Aac };
+            fixed.push(format!("audio.codec -> {}", self.audio.codec.label()));
+        }
+        for g in &mut self.games {
+            g.replay_secs = g.replay_secs.map(|s| s.clamp(REPLAY_MIN_SECS, REPLAY_MAX_SECS));
+            g.fps = g.fps.map(|f| f.clamp(1, 480));
+        }
+        for (action, _) in HOTKEY_ACTIONS {
+            self.hotkeys.entry(action.into()).or_default();
+        }
+        self.hotkeys.retain(|k, _| HOTKEY_ACTIONS.iter().any(|(a, _)| a == k));
+        fixed
+    }
+
+    /// Combinações usadas por mais de uma ação.
+    pub fn hotkey_conflicts(&self) -> Vec<(String, String)> {
+        let used: Vec<_> = self.hotkeys.iter().filter(|(_, k)| !k.is_empty()).collect();
+        let mut out = vec![];
+        for (i, (a, ka)) in used.iter().enumerate() {
+            for (b, kb) in &used[i + 1..] {
+                if ka.eq_ignore_ascii_case(kb) {
+                    out.push((a.to_string(), b.to_string()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Perfil global combinado com os ajustes do jogo.
+    pub fn for_game(&self, game: Option<&GameProfile>) -> Settings {
+        let mut s = self.clone();
+        let Some(g) = game else { return s };
+        if let Some(m) = &g.monitor {
+            s.capture.mode = SourceMode::Monitor;
+            s.capture.monitors = vec![m.clone()];
+        }
+        if g.resolution.is_some() {
+            s.video.resolution = g.resolution;
+        }
+        if let Some(v) = g.fps {
+            s.video.fps = v;
+        }
+        if let Some(v) = g.codec {
+            if v != s.video.codec {
+                s.video.encoder = None;
+            }
+            s.video.codec = v;
+        }
+        if let Some(v) = g.quality {
+            s.video.quality = v;
+        }
+        if let Some(v) = g.bitrate_kbps {
+            s.video.quality = Quality::Custom;
+            s.video.bitrate_kbps = v;
+        }
+        if let Some(v) = g.replay_secs {
+            s.replay.seconds = v;
+        }
+        if let Some(v) = g.microphone {
+            s.audio.microphone.enabled = v;
+        }
+        s.validate();
+        s
+    }
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    path.with_extension("toml.bak")
+}
+
+fn parse(text: &str) -> Result<Settings> {
+    let mut value: toml::Table = toml::from_str(text)?;
+    let schema = value.get("schema").and_then(|v| v.as_integer()).unwrap_or(0);
+    // Arquivos anteriores ao campo `schema` têm a mesma estrutura da versão 1.
+    // Novas migrações entram aqui, uma por versão, em ordem.
+    if schema > SCHEMA as i64 {
+        tracing::warn!(schema, "configuração criada por uma versão mais nova");
+    }
+    value.insert("schema".into(), toml::Value::Integer(SCHEMA as i64));
+    Ok(value.try_into()?)
+}
+
+/// Resultado da leitura, com avisos a mostrar ao usuário.
+pub struct Loaded {
+    pub settings: Settings,
+    pub warnings: Vec<String>,
+}
+
+/// Lê a configuração. Nunca falha: usa o backup e, em último caso, os padrões,
+/// preservando o arquivo inválido com a extensão `.invalid`.
+pub fn load(path: &Path) -> Loaded {
+    let mut warnings = Vec::new();
+    let mut settings = None;
+    for candidate in [path.to_path_buf(), backup_path(path)] {
+        let text = match std::fs::read_to_string(&candidate) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                warnings.push(format!("{}: {e}", candidate.display()));
+                continue;
+            }
+        };
+        match parse(&text) {
+            Ok(s) => {
+                settings = Some(s);
+                break;
+            }
+            Err(e) => {
+                warnings.push(format!("{}: {e}", candidate.display()));
+                if candidate == path {
+                    let _ = std::fs::copy(path, path.with_extension("toml.invalid"));
+                }
+            }
+        }
+    }
+    let mut settings = settings.unwrap_or_default();
+    warnings.extend(settings.validate());
+    Loaded { settings, warnings }
+}
+
+/// Grava de forma atômica: escreve um temporário, sincroniza e renomeia.
+pub fn save(path: &Path, settings: &Settings) -> Result<()> {
+    let dir = path.parent().context("caminho de configuração sem pasta")?;
+    std::fs::create_dir_all(dir)?;
+    let text = toml::to_string_pretty(settings)?;
+    if let Ok(old) = std::fs::read_to_string(path) {
+        if old == text {
+            return Ok(());
+        }
+        if parse(&old).is_ok() {
+            write_atomic(&backup_path(path), old.as_bytes())?;
+        }
+    }
+    write_atomic(path, text.as_bytes())
+}
+
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let result = (|| -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.with_context(|| format!("gravando {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_and_backup_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut s = Settings::default();
+        s.replay.seconds = 120;
+        s.capture.layout.insert("DP-1".into(), (0, 10));
+        s.games.push(GameProfile { name: "Ação".into(), fps: Some(120), ..Default::default() });
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path).settings, s);
+
+        let mut newer = s.clone();
+        newer.replay.seconds = 300;
+        save(&path, &newer).unwrap();
+        std::fs::write(&path, "isto = [não é toml").unwrap();
+        let l = load(&path);
+        assert_eq!(l.settings, s, "volta para a última versão válida");
+        assert!(!l.warnings.is_empty());
+        assert!(path.with_extension("toml.invalid").exists());
+    }
+
+    #[test]
+    fn missing_fields_and_unversioned_files_migrate() {
+        let s = parse("[replay]\nseconds = 45\n").unwrap();
+        assert_eq!((s.schema, s.replay.seconds, s.video.fps), (SCHEMA, 45, 60));
+    }
+
+    #[test]
+    fn limits_are_enforced() {
+        let mut s = Settings::default();
+        s.replay.seconds = 5;
+        s.video.resolution = Some((1921, 1081));
+        s.video.container = Container::Webm;
+        s.audio.sample_rate = 12;
+        s.validate();
+        assert_eq!(s.replay.seconds, 15);
+        assert_eq!(s.video.resolution, Some((1920, 1080)));
+        assert_eq!(s.video.container, Container::Mkv);
+        assert_eq!(s.audio.sample_rate, 48_000);
+        s.replay.seconds = 5000;
+        s.validate();
+        assert_eq!(s.replay.seconds, 900);
+        assert!(s.validate().is_empty(), "validar é idempotente");
+    }
+
+    #[test]
+    fn defaults_follow_the_spec() {
+        let mut s = Settings::default();
+        assert!(s.validate().is_empty());
+        assert!(s.hotkey_conflicts().is_empty());
+        assert!(!s.audio.microphone.enabled && s.audio.system.enabled);
+        assert_eq!((s.video.fps, s.replay.seconds), (60, 60));
+        let kbps = s.video.target_kbps(1920, 1080);
+        assert!((10_000..15_000).contains(&kbps), "{kbps}");
+    }
+
+    #[test]
+    fn game_profile_overrides_only_what_it_sets() {
+        let s = Settings::default();
+        let g = GameProfile { fps: Some(120), replay_secs: Some(30), ..Default::default() };
+        let m = s.for_game(Some(&g));
+        assert_eq!((m.video.fps, m.replay.seconds, m.video.codec), (120, 30, s.video.codec));
+        assert_eq!(s.for_game(None), s);
+    }
+}

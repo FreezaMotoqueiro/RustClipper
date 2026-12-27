@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+repository = "https://github.com/FreezaMotoqueiro/RustiClipper"
+
+[workspace.dependencies]
+rustclipper-core = { path = "crates/rustclipper-core" }
+rustclipper-media = { path = "crates/rustclipper-media" }
+rustclipper-library = { path = "crates/rustclipper-library" }
+rustclipper-platform = { path = "crates/rustclipper-platform" }
+rustclipper-engine = { path = "crates/rustclipper-engine" }
+rustclipper-ui = { path = "crates/rustclipper-ui" }
+
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+directories = "6"
+crossbeam-channel = "0.5"
+parking_lot = "0.12"
+gst = { package = "gstreamer", version = "0.25", features = ["v1_22"] }
+gst-app = { package = "gstreamer-app", version = "0.25", features = ["v1_22"] }
+gst-video = { package = "gstreamer-video", version = "0.25", features = ["v1_22"] }
+gst-audio = { package = "gstreamer-audio", version = "0.25", features = ["v1_22"] }
+gst-pbutils = { package = "gstreamer-pbutils", version = "0.25", features = ["v1_22"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.dev]
+debug = "line-tables-only"
