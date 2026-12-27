@@ -1,0 +1,56 @@
+# Guia de manutenção
+
+Leia, nesta ordem: este arquivo, `PROJECT_STATUS.md`, `ROADMAP.md`. Confira
+`git status` antes de mudar algo.
+
+## Regras
+
+- Não diga que algo foi testado sem ter testado. Atualize `TEST_RESULTS.md` com
+  sistema, versão e resultado.
+- Nada de métricas simuladas nem botões sem função.
+- Não copie código GPL. O projeto é MIT.
+- Nenhuma dependência pode exigir root, administrador ou injeção em jogos.
+- O original do usuário nunca é sobrescrito.
+- Textos da interface ficam em `crates/rustclipper-core/locales/`, nos dois
+  idiomas. Um teste acusa chaves faltando.
+- `unsafe` só para chamadas de sistema, com comentário `SAFETY`.
+
+## Conferir antes de enviar
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo build && scripts/e2e.sh && scripts/e2e-sources.sh
+```
+
+Conferir o Windows a partir do Linux: `packaging/windows/build.sh`, que baixa o
+GStreamer oficial e gera o instalador.
+
+`scripts/e2e-wayland.sh` precisa de sway, PipeWire, WirePlumber e
+xdg-desktop-portal-wlr. Sem GPU, veja a variável `XDPW` no script.
+
+## Onde mexer
+
+| Quero mudar | Lugar |
+|---|---|
+| codificadores e a ordem de escolha | `rustclipper-media/src/encoders.rs` |
+| fontes e caminhos de captura | `rustclipper-media/src/capture.rs` |
+| buffer do replay | `rustclipper-core/src/replay.rs` |
+| estados da captura | `rustclipper-engine/src/state.rs` |
+| mensagens entre processos | `rustclipper-engine/src/protocol.rs` |
+| detecção de jogos | `rustclipper-platform/src/games.rs` |
+| páginas | `rustclipper-ui/src/pages/` |
+
+Depois de alterar dependências, rode
+`scripts/licenses.py > docs/dependencias.md`. Depois de alterar o ícone em
+`rustclipper-platform/src/icon.rs`, rode
+`cargo run -p rustclipper-platform --example export_icons`.
+
+## Armadilhas conhecidas
+
+- O encerramento do pipeline não pode esperar em tarefas da própria thread de
+  mensagens do GStreamer.
+- Uma fonte de áudio que falha é retirada sem parar o vídeo. Erros atrasados de
+  elementos já retirados devem ser ignorados.
+- `RUSTCLIPPER_HOME` isola os testes. Nunca rode testes na pasta real.

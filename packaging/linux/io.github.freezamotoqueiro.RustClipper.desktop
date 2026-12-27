@@ -1,0 +1,30 @@
+[Desktop Entry]
+Type=Application
+Name=RustClipper
+GenericName=Screen Recorder
+GenericName[pt_BR]=Gravador de tela
+Comment=Record the screen and save the last moments with instant replay
+Comment[pt_BR]=Grave a tela e salve os últimos momentos com o replay instantâneo
+Exec=rustclipper open
+Icon=io.github.freezamotoqueiro.RustClipper
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+Keywords=screen;record;replay;clip;capture;gif;gravar;tela;
+StartupNotify=true
+StartupWMClass=io.github.freezamotoqueiro.RustClipper
+Actions=SaveReplay;ToggleRecording;Screenshot;
+
+[Desktop Action SaveReplay]
+Name=Save instant replay
+Name[pt_BR]=Salvar replay instantâneo
+Exec=rustclipper replay save
+
+[Desktop Action ToggleRecording]
+Name=Start or stop recording
+Name[pt_BR]=Iniciar ou parar gravação
+Exec=rustclipper recording toggle
+
+[Desktop Action Screenshot]
+Name=Take screenshot
+Name[pt_BR]=Capturar imagem
+Exec=rustclipper screenshot

@@ -1,0 +1,24 @@
+# Problemas conhecidos
+
+Restrições de projeto estão em [docs/limitations.md](docs/limitations.md).
+
+- O caminho com GPU (DMA-BUF e VA-API no Linux, D3D11 e AMF no Windows) nunca foi
+  executado em uma placa. Se falhar, o programa deve cair para a CPU, o que
+  aparece em Desempenho.
+- `openh264enc` escreve `cmInitParaError` no terminal durante o teste de
+  codificadores, embora o teste termine bem. É usado só se não houver opção
+  melhor.
+- Se o PipeWire estiver ativo sem gerenciador de sessão (WirePlumber), o início da
+  captura no Wayland demora a desistir, de 30 a 90 segundos.
+- A captura de uma janela no X11 depende de um gerenciador de janelas que publique
+  a lista de janelas.
+- Gravar três monitores em arquivos separados começou cerca de um segundo depois
+  do comando na máquina de teste sem GPU.
+- O instalador do Windows não tem assinatura digital, e o SmartScreen pode avisar.
+- O repositório usa SHA-256. Ferramentas de Git antigas e o `actions/checkout`
+  podem falhar; o CI baixa o código por conta própria.
+- Um teste de duração de MP4 falhou uma vez no CI sem se repetir. Detalhes em
+  [TEST_RESULTS.md](TEST_RESULTS.md).
+- A interface precisa de OpenGL. Em Windows sem driver de vídeo, como algumas
+  máquinas virtuais, a janela pode não abrir; a captura e a linha de comando
+  funcionam.

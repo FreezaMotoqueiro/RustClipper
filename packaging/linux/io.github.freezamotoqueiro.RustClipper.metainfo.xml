@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.freezamotoqueiro.RustClipper</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>RustClipper</name>
+  <summary>Screen recorder with instant replay</summary>
+  <summary xml:lang="pt-BR">Gravador de tela com replay instantâneo</summary>
+  <developer id="io.github.freezamotoqueiro">
+    <name>FreezaMotoqueiro</name>
+  </developer>
+  <description>
+    <p>RustClipper records the screen, games and separate audio tracks, and keeps the last moments in memory so you can save them after they happen.</p>
+    <p xml:lang="pt-BR">O RustClipper grava a tela, os jogos e faixas de áudio separadas, e mantém os últimos momentos na memória para você salvar depois que eles acontecem.</p>
+  </description>
+  <launchable type="desktop-id">io.github.freezamotoqueiro.RustClipper.desktop</launchable>
+  <url type="homepage">https://github.com/FreezaMotoqueiro/RustClipper</url>
+  <content_rating type="oars-1.1"/>
+  <provides><binary>rustclipper</binary></provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-27" type="development"/>
+  </releases>
+</component>
