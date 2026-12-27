@@ -5,6 +5,7 @@ use anyhow::{Result, bail};
 use gst::prelude::*;
 use rustclipper_core::settings::{AudioCodec, Quality, RateControl, Video, VideoCodec};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Family {
@@ -118,11 +119,25 @@ pub fn list() -> Vec<Encoder> {
 pub fn detect() -> Vec<Encoder> {
     let mut list = list();
     for e in &mut list {
-        e.error = probe(e, 640, 360, 30).err().map(|e| format!("{e:#}"));
+        e.error = probe_with_limit(e, PROBE_LIMIT).err().map(|e| format!("{e:#}"));
         e.tested = true;
         tracing::info!(encoder = %e.id, ok = e.error.is_none(), error = ?e.error, "teste de codificação");
     }
     list
+}
+
+/// Tempo máximo de um teste. Um driver com defeito pode nunca responder, e isso
+/// não pode impedir o uso dos outros codificadores.
+const PROBE_LIMIT: Duration = Duration::from_secs(8);
+
+/// Testa em outra thread, abandonada se passar do limite.
+fn probe_with_limit(e: &Encoder, limit: Duration) -> Result<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let encoder = e.clone();
+    std::thread::Builder::new().name("probe-encoder".into()).spawn(move || {
+        let _ = tx.send(probe(&encoder, 640, 360, 30));
+    })?;
+    rx.recv_timeout(limit).unwrap_or_else(|_| bail!("o teste não terminou em {} s", limit.as_secs()))
 }
 
 /// Escolhe o codificador: o manual, se funcionar; senão o primeiro da lista.
@@ -296,7 +311,9 @@ pub fn configure(el: &gst::Element, e: &Encoder, video: &Video, w: u32, h: u32) 
             };
             let accepted = set("rate-control", mode.into())
                 || set("rc-mode", mode.into())
-                || (rc == RateControl::Cqp && set("rc-mode", "constqp".into()));
+                || (rc == RateControl::Cqp && set("rc-mode", "constqp".into()))
+                // Media Foundation: VBR com pico limitado.
+                || (rc == RateControl::Vbr && set("rc-mode", "pcvbr".into()));
             if !accepted {
                 tracing::warn!(encoder = %e.id, mode, "controle de taxa não suportado");
             }

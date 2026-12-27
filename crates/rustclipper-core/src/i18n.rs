@@ -81,10 +81,10 @@ mod tests {
                     walk(&p, out);
                 } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("i18n.rs") {
                     let text = std::fs::read_to_string(&p).unwrap();
-                    for call in ["tr(\"", "tr_with(\"", "tr_with(\n"] {
-                        for part in text.split(call).skip(1) {
-                            let part = part.trim_start().trim_start_matches('"');
-                            out.push(part.split('"').next().unwrap().to_string());
+                    for call in ["tr(", "tr_with("] {
+                        // Só chaves literais; as montadas em tempo de execução ficam de fora.
+                        for key in text.split(call).skip(1).filter_map(|p| p.trim_start().strip_prefix('"')) {
+                            out.push(key.split('"').next().unwrap().to_string());
                         }
                     }
                 }
