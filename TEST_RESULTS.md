@@ -36,7 +36,28 @@ arquivo foi decodificado.
 
 ## Integração contínua
 
-CIRESULT
+Execução do commit `93aa4d8`:
+
+| Tarefa | O que faz | Resultado |
+|---|---|---|
+| Ubuntu 24.04 | formatação, clippy, todos os testes, `e2e.sh`, `e2e-sources.sh`, gera os pacotes e instala o `.deb` | passou |
+| Arch Linux | `makepkg`, instala o pacote e abre a linha de comando | passou |
+| Windows | instala em silêncio, testa codificadores, grava 5 s da tela com Direct3D 11 e Media Foundation, encerra e desinstala | passou |
+
+O vídeo do Windows foi conferido pelo próprio programa ao salvar (o arquivo é
+reaberto e validado) e pelo tamanho, não por outro decodificador. Esse Windows não
+tem placa de vídeo nem dispositivo de som, e a interface gráfica não foi aberta
+nele.
+
+O teste no Windows encontrou uma falha real: o SVT-AV1 novo recusava a
+configuração usada e derrubava o processo de captura ao iniciar. A configuração
+foi corrigida e os testes de codificador passaram para um processo separado.
+
+Uma execução no Ubuntu falhou uma vez em
+`replay_and_recording_share_one_encoder`: o MP4 saiu 0,25 s mais longo que o MKV de
+origem, acima da tolerância de 0,1 s. Não se repetiu em 10 execuções locais, nove
+delas com três cópias em paralelo. A causa não foi encontrada; o teste agora mostra
+a duração de cada trilha se acontecer de novo.
 
 ## Medições
 

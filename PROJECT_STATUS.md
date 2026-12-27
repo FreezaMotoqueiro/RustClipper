@@ -40,8 +40,8 @@ hardware real.
 | Renomear, apagar e selecionar vários na galeria | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Início automático | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; o arquivo é criado, reinício não testado |
 | Limite de espaço e limpeza automática | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
-| Instalador e zip do Windows | WINSTATE |
-| Pacotes .deb e Arch | PKGSTATE |
+| Instalador e zip do Windows | [CONCLUÍDO E TESTADO] no executor do GitHub: instala, grava 1024x768 a 30 fps com Media Foundation e desinstala. A janela não foi aberta nele |
+| Pacotes .deb e Arch | [CONCLUÍDO E TESTADO] no executor do GitHub: gerados e instalados |
 | Pacote .rpm | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | HDR e 10 bits, corte inteligente, overlay, forma de onda | [PENDENTE] |
 | AppImage e Flatpak | [PENDENTE] |

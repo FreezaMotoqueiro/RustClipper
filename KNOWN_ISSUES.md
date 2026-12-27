@@ -17,3 +17,8 @@ Restrições de projeto estão em [docs/limitations.md](docs/limitations.md).
 - O instalador do Windows não tem assinatura digital, e o SmartScreen pode avisar.
 - O repositório usa SHA-256. Ferramentas de Git antigas e o `actions/checkout`
   podem falhar; o CI baixa o código por conta própria.
+- Um teste de duração de MP4 falhou uma vez no CI sem se repetir. Detalhes em
+  [TEST_RESULTS.md](TEST_RESULTS.md).
+- A interface precisa de OpenGL. Em Windows sem driver de vídeo, como algumas
+  máquinas virtuais, a janela pode não abrir; a captura e a linha de comando
+  funcionam.
