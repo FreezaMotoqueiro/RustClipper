@@ -6,7 +6,7 @@ pub mod encoders;
 pub mod export;
 pub mod frames;
 pub mod gif;
-mod gstutil;
+pub mod gstutil;
 pub mod info;
 pub mod monitor_tap;
 pub mod mux;

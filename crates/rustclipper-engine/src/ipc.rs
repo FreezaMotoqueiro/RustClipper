@@ -107,7 +107,7 @@ mod tests {
         let (r, b) = read_reply(&mut v.as_slice()).unwrap();
         assert!(matches!(r, Reply::Text(t) if t == "olá"));
         assert_eq!(b, [1, 2, 3]);
-        assert!(read_command(&mut [255u8; 64].as_slice()).is_err());
-        assert!(read_command(&mut v[..5].as_ref()).is_err());
+        assert!(read_command(&mut &[255u8; 64][..]).is_err());
+        assert!(read_command(&mut &v[..5]).is_err());
     }
 }

@@ -144,6 +144,8 @@ pub struct Status {
     pub events: Vec<Event>,
     /// Página que a interface deve mostrar, vinda da bandeja ou de um atalho.
     pub open_page: Option<String>,
+    /// O usuário mandou encerrar o programa; a interface fecha junto.
+    pub quitting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

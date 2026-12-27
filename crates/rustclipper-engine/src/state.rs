@@ -69,6 +69,10 @@ impl Shared {
         copy
     }
 
+    fn gui_open(&self) -> bool {
+        self.gui_seen.lock().is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+    }
+
     pub fn preview(&self) -> Option<Vec<u8>> {
         let hub = self.hubs.lock().first().cloned()?;
         let mut h = hub.0.lock();
@@ -375,6 +379,11 @@ impl Engine {
         tracing::info!("encerrando");
         self.want_replay = false;
         self.stop_recording();
+        self.publish();
+        if self.shared.gui_open() {
+            // Tempo para a interface ler o aviso e fechar.
+            std::thread::sleep(Duration::from_millis(1200));
+        }
         let limit = Instant::now() + Duration::from_secs(180);
         while (self.recording.is_some() || self.finishing.load(Relaxed) > 0 || self.saving.load(Relaxed) > 0)
             && Instant::now() < limit
@@ -630,9 +639,8 @@ impl Engine {
                 None => Err(anyhow!(tr("error.not_found"))),
             },
             Command::OpenGui { page } => {
-                let open = self.shared.gui_seen.lock().is_some_and(|t| t.elapsed() < Duration::from_secs(2));
                 let page = page.unwrap_or_else(|| "home".into());
-                if open {
+                if self.shared.gui_open() {
                     self.shared.status.lock().open_page = Some(page);
                     ok
                 } else {
@@ -692,9 +700,6 @@ impl Engine {
             self.hotkeys.update(s.hotkeys.clone());
         }
         let startup = s.first_run_done && (old.startup != s.startup || !old.first_run_done);
-        if startup {
-            autostart::set(s.startup.with_system, s.startup.minimized).context("inicialização automática")?;
-        }
         if (old.replay.storage, old.replay.ram_limit_mb, old.replay.disk_limit_mb)
             != (s.replay.storage, s.replay.ram_limit_mb, s.replay.disk_limit_mb)
             || old.storage.cache != s.storage.cache
@@ -711,6 +716,10 @@ impl Engine {
         self.apply_mic();
         self.persist();
         self.unblock();
+        if startup {
+            let s = &self.settings.startup;
+            autostart::set(s.with_system, s.minimized).context("inicialização automática")?;
+        }
         Ok(())
     }
 
@@ -1447,6 +1456,7 @@ impl Engine {
             interrupted: self.interrupted.len(),
             media_revision: self.media_revision,
             settings_revision: self.settings_revision,
+            quitting: self.quit,
             events: self.events.iter().cloned().collect(),
             ..Default::default()
         };

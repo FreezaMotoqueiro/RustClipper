@@ -102,7 +102,7 @@ fn quantize(f: &Frame, p: &Palette, dither: Dither) -> Vec<u8> {
     match dither {
         Dither::None | Dither::Bayer => {
             for (i, px) in f.rgba.chunks_exact(4).enumerate() {
-                let d = if dither == Dither::Bayer { (BAYER[i / w % 4][i % w % 4] * 2 - 15) * 24 / 32 } else { 0 };
+                let d = if dither == Dither::Bayer { (BAYER[i / w % 4][i % w % 4] * 2 - 15) * 16 / 32 } else { 0 };
                 out[i] = p.index([px[0] as i32 + d, px[1] as i32 + d, px[2] as i32 + d]);
             }
         }
