@@ -118,6 +118,7 @@ pub fn list() -> Vec<Encoder> {
 /// Testa cada codificador com uma codificação real curta.
 pub fn detect() -> Vec<Encoder> {
     let mut list = list();
+    tracing::info!(encoders = ?list.iter().map(|e| &e.id).collect::<Vec<_>>(), "codificadores registrados");
     for e in &mut list {
         e.error = probe_with_limit(e, PROBE_LIMIT).err().map(|e| format!("{e:#}"));
         e.tested = true;

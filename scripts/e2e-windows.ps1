@@ -34,6 +34,9 @@ with_system = false
 replay_on_start = false
 '@ | Set-Content -Encoding utf8NoBOM (Join-Path $env:RUSTCLIPPER_HOME 'config/settings.toml')
 
+$env:GST_DEBUG = '2'
+$env:GST_DEBUG_NO_COLOR = '1'
+$env:GST_DEBUG_FILE = Join-Path $env:TEMP 'gst.log'
 $daemon = Start-Process $exe 'daemon' -PassThru
 $null = $daemon.Handle
 $log = Join-Path $env:RUSTCLIPPER_HOME 'state/logs/captura.log'
@@ -44,7 +47,7 @@ try {
         $s = Run @('status', '--json')
         $ready = $s.Code -eq 0 -and $s.Out -match '"encoders_ready": true'
     }
-    if (-not $ready) { throw 'o processo de captura não respondeu' }
+    if (-not $ready) { Write-Host "última resposta ($($s.Code)): $($s.Out)$($s.Err)"; throw 'o processo de captura não respondeu' }
     Need (Run 'monitors') 'monitores'
     Need (Run 'encoders') 'codificadores'
 
@@ -68,6 +71,7 @@ try {
 } finally {
     if (-not $daemon.HasExited) { $daemon.Kill() }
     if (Test-Path $log) { Write-Host '== captura.log'; Get-Content $log -Tail 60 }
+    if (Test-Path $env:GST_DEBUG_FILE) { Write-Host '== gst.log'; Get-Content $env:GST_DEBUG_FILE -TotalCount 60 }
 }
 
 Start-Process (Join-Path $dir 'Uninstall.exe') '/S' -Wait
