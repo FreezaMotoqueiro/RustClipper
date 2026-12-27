@@ -14,7 +14,7 @@
     <p xml:lang="pt-BR">O RustClipper grava a tela, os jogos e faixas de áudio separadas, e mantém os últimos momentos na memória para você salvar depois que eles acontecem.</p>
   </description>
   <launchable type="desktop-id">io.github.freezamotoqueiro.RustClipper.desktop</launchable>
-  <url type="homepage">https://github.com/FreezaMotoqueiro/RustiClipper</url>
+  <url type="homepage">https://github.com/FreezaMotoqueiro/RustClipper</url>
   <content_rating type="oars-1.1"/>
   <provides><binary>rustclipper</binary></provides>
   <releases>

@@ -276,7 +276,9 @@ impl Engine {
 
         let t = tx.clone();
         spawn("probe", move || {
-            let _ = t.send(Msg::Encoders(encoders::detect()));
+            let found = encoders::detect();
+            rustclipper_platform::release_unused_memory();
+            let _ = t.send(Msg::Encoders(found));
         });
         shared.detect_games.store(settings.detect_games, Relaxed);
         spawn_game_detector(shared.clone(), tx.clone(), dirs.settings_file());
@@ -616,7 +618,9 @@ impl Engine {
             Command::DetectEncoders => {
                 let t = self.tx.clone();
                 spawn("probe", move || {
-                    let _ = t.send(Msg::Encoders(encoders::detect()));
+                    let found = encoders::detect();
+                    rustclipper_platform::release_unused_memory();
+                    let _ = t.send(Msg::Encoders(found));
                 });
                 ok
             }
@@ -813,6 +817,7 @@ impl Engine {
     fn stop_outputs(&mut self) {
         self.outputs.clear();
         self.active = None;
+        rustclipper_platform::release_unused_memory();
     }
 
     /// Cria, ajusta ou remove o buffer de replay de cada saída.

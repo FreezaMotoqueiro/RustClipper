@@ -5,7 +5,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc='Screen recorder with instant replay'
 arch=('x86_64')
-url='https://github.com/FreezaMotoqueiro/RustiClipper'
+url='https://github.com/FreezaMotoqueiro/RustClipper'
 license=('MIT')
 depends=('gstreamer' 'gst-plugins-base-libs' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad'
          'gst-plugin-pipewire' 'pipewire' 'glib2' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon'

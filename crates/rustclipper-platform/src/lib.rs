@@ -38,3 +38,13 @@ impl Session {
         }
     }
 }
+
+/// Devolve ao sistema a memória já liberada que o alocador retém. A glibc guarda
+/// dezenas de megabytes depois que codificadores e pipelines são desmontados.
+pub fn release_unused_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: `malloc_trim` pode ser chamada de qualquer thread.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}

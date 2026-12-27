@@ -26,7 +26,7 @@ Priority: optional
 Installed-Size: $(du -sk "$work/deb/usr" | cut -f1)
 Depends: $libs, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-pipewire, gstreamer1.0-pulseaudio, libegl1, libxkbcommon0
 Recommends: gstreamer1.0-plugins-ugly, gstreamer1.0-libav, xdg-desktop-portal, pipewire, mesa-va-drivers
-Homepage: https://github.com/FreezaMotoqueiro/RustiClipper
+Homepage: https://github.com/FreezaMotoqueiro/RustClipper
 Description: Screen recorder with instant replay
  Records the screen, games and separate audio tracks, and keeps the last
  moments in memory so they can be saved after they happen.

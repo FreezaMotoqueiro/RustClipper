@@ -4,7 +4,7 @@ Version:        %{ver}
 Release:        1
 Summary:        Screen recorder with instant replay
 License:        MIT
-URL:            https://github.com/FreezaMotoqueiro/RustiClipper
+URL:            https://github.com/FreezaMotoqueiro/RustClipper
 Requires:       gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free pipewire-gstreamer
 Recommends:     gstreamer1-plugins-ugly gstreamer1-plugin-libav gstreamer1-plugin-openh264 xdg-desktop-portal
 

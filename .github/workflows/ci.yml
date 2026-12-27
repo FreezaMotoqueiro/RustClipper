@@ -1,0 +1,96 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (testes e pacotes)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências
+        run: scripts/ubuntu-deps.sh
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --workspace --all-features --locked
+      - run: cargo build --locked
+      - name: Ponta a ponta (replay, gravação, áudio, recuperação)
+        run: scripts/e2e.sh
+      - name: Ponta a ponta (monitores, região, janela)
+        run: scripts/e2e-sources.sh
+      - name: Pacotes
+        run: packaging/linux/build.sh
+      - name: Instalar o .deb
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          rustclipper --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+
+  arch:
+    name: Arch Linux (PKGBUILD)
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 60
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust pkgconf gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire libxkbcommon libglvnd
+      - uses: actions/checkout@v4
+      - name: Empacotar e instalar
+        run: |
+          useradd -m construtor
+          chown -R construtor: .
+          cd packaging/arch
+          su construtor -c 'makepkg --noconfirm -s'
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          rustclipper --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: packaging/arch/*.pkg.tar.zst
+
+  windows-build:
+    name: Windows (instalador)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 mingw-w64-tools nsis zip
+          rustup target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - run: packaging/windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  windows-test:
+    name: Windows (instalar e gravar)
+    needs: windows-build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      - run: scripts/e2e-windows.ps1 -Setup dist/RustClipper-Setup-x86_64.exe
+        shell: pwsh

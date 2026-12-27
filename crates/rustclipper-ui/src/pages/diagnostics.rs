@@ -186,7 +186,7 @@ pub fn about(ui: &mut Ui, core: &mut Core) {
         ui.add_space(8.0);
         ui.label(tr("about.text"));
         ui.label(theme::muted(tr("about.privacy")));
-        ui.hyperlink_to(tr("about.source"), "https://github.com/FreezaMotoqueiro/RustiClipper");
+        ui.hyperlink_to(tr("about.source"), "https://github.com/FreezaMotoqueiro/RustClipper");
     });
     theme::card(ui, tr("about.licenses"), |ui| {
         ui.label(theme::muted(tr("about.licenses_text")));
