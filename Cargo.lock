@@ -272,6 +272,7 @@ dependencies = [
  "futures-util",
  "getrandom",
  "serde",
+ "serde_repr",
  "tokio",
  "zbus 6.9.0",
 ]
@@ -1335,6 +1336,16 @@ name = "foreign-types-shared"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
+
+[[package]]
+name = "fs4"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8640e34b88f7652208ce9e88b1a37a2ae95227d84abec377ccd3c5cfeb141ed4"
+dependencies = [
+ "rustix 1.1.7",
+ "windows-sys 0.59.0",
+]
 
 [[package]]
 name = "futures-channel"
@@ -3427,8 +3438,10 @@ dependencies = [
  "rustclipper-platform",
  "rustclipper-ui",
  "serde_json",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -3443,6 +3456,7 @@ dependencies = [
  "parking_lot",
  "proptest",
  "serde",
+ "sys-locale",
  "tempfile",
  "toml",
  "tracing",
@@ -3455,6 +3469,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "crossbeam-channel",
+ "fs4",
  "interprocess",
  "parking_lot",
  "rustclipper-core",
@@ -3463,6 +3478,7 @@ dependencies = [
  "rustclipper-platform",
  "serde",
  "serde_json",
+ "signal-hook",
  "sysinfo",
  "tempfile",
  "tracing",
@@ -3707,6 +3723,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3890,6 +3916,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.11",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

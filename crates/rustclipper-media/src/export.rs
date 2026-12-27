@@ -425,7 +425,7 @@ fn copy(input: &Path, tmp: &Path, job: &Job, cancel: &Cancel, progress: Progress
             // O arquivo só pode ser aberto quando todas as faixas têm formato.
             if writer.is_none() && slots.iter().all(Option::is_some) {
                 let tracks = slots.iter().flatten().cloned().collect();
-                writer = Some(MuxWriter::new(tmp, job.container, &StreamInfo { tracks })?);
+                writer = Some(MuxWriter::new(tmp, job.container, &StreamInfo { tracks, epoch: 0 })?);
             }
             if let Some(w) = &writer {
                 for p in waiting.drain(..) {
@@ -442,7 +442,7 @@ fn copy(input: &Path, tmp: &Path, job: &Job, cancel: &Cancel, progress: Progress
     if writer.is_none() && slots[0].is_some() && !waiting.is_empty() {
         let keep: Vec<usize> = (0..slots.len()).filter(|i| slots[*i].is_some()).collect();
         let tracks = slots.iter().flatten().cloned().collect();
-        let w = MuxWriter::new(tmp, job.container, &StreamInfo { tracks })?;
+        let w = MuxWriter::new(tmp, job.container, &StreamInfo { tracks, epoch: 0 })?;
         for mut p in waiting.drain(..) {
             p.track = keep.iter().position(|k| *k == p.track).unwrap_or(0);
             w.write(&p)?;
@@ -624,7 +624,7 @@ fn collect(
                 return Ok((None, vec![]));
             }
             let tracks = c.slots.iter().flatten().cloned().collect();
-            let w = MuxWriter::new(path, container, &StreamInfo { tracks })?;
+            let w = MuxWriter::new(path, container, &StreamInfo { tracks, epoch: 0 })?;
             for q in c.pending.drain(..) {
                 w.write(&q)?;
             }

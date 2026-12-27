@@ -4,6 +4,7 @@
 
 pub mod dirs;
 pub mod estimate;
+pub mod i18n;
 pub mod naming;
 pub mod packet;
 pub mod replay;

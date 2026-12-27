@@ -26,6 +26,9 @@ pub struct TrackInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StreamInfo {
     pub tracks: Vec<TrackInfo>,
+    /// Muda a cada início de captura: dois períodos com o mesmo formato, mas
+    /// separados por uma interrupção, não podem ser unidos como se fossem um.
+    pub epoch: i64,
 }
 
 #[derive(Debug, Clone)]

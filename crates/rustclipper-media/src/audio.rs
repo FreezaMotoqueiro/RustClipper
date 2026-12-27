@@ -222,13 +222,26 @@ pub type Levels = Arc<Mutex<BTreeMap<String, f64>>>;
 pub struct Sources {
     pipeline: gst::Pipeline,
     plan: AudioPlan,
+    /// Quantas fontes têm faixa própria; as adicionadas depois só entram na
+    /// mixagem, porque o arquivo em andamento já tem as faixas definidas.
+    own_tracks: usize,
     attached: BTreeMap<String, gst::Bin>,
     pub errors: BTreeMap<String, String>,
 }
 
 impl Sources {
     pub fn new(pipeline: &gst::Pipeline, plan: AudioPlan) -> Self {
-        Self { pipeline: pipeline.clone(), plan, attached: BTreeMap::new(), errors: BTreeMap::new() }
+        let own_tracks = plan.tracks().len() - 1;
+        Self { pipeline: pipeline.clone(), plan, own_tracks, attached: BTreeMap::new(), errors: BTreeMap::new() }
+    }
+
+    pub fn contains(&self, key: &str) -> bool {
+        self.plan.sources.iter().any(|s| s.key == key)
+    }
+
+    pub fn add(&mut self, spec: SourceSpec) {
+        self.plan.sources.push(spec);
+        self.attach_missing();
     }
 
     /// Liga as fontes ausentes. Falhas ficam em `errors` e não são fatais.
@@ -273,7 +286,7 @@ impl Sources {
         let tee: gst::Element = child(&chain, "t")?;
 
         let mut mixers = vec![0];
-        if self.plan.tracks().len() > 1 {
+        if index < self.own_tracks {
             mixers.push(index + 1);
         }
         self.pipeline.add(&bin)?;
@@ -295,6 +308,8 @@ impl Sources {
         if let Err(e) = link().and_then(|()| Ok(bin.sync_state_with_parent()?)) {
             let cause = crate::gstutil::bus_error(&self.pipeline);
             self.remove(&bin);
+            // A falha de um elemento interrompe a mudança de estado do conjunto.
+            let _ = self.pipeline.set_state(gst::State::Playing);
             bail!("{}", cause.unwrap_or_else(|| format!("{e:#}")));
         }
         Ok(bin)
@@ -363,11 +378,4 @@ pub fn peak_from(msg: &gst::message::Element) -> Option<(String, f64)> {
     let peaks = s.get::<gst::glib::ValueArray>("peak").ok()?;
     let max = peaks.iter().filter_map(|v| v.get::<f64>().ok()).fold(f64::NEG_INFINITY, f64::max);
     Some((key, max.max(-100.0)))
-}
-
-/// Aplicativos que estão reproduzindo som.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AudioApp {
-    pub name: String,
-    pub target: u64,
 }

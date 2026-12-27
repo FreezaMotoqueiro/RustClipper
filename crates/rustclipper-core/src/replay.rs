@@ -430,6 +430,7 @@ mod tests {
     fn info(tag: &str) -> Arc<StreamInfo> {
         Arc::new(StreamInfo {
             tracks: vec![TrackInfo { kind: TrackKind::Video, caps: tag.into(), title: "v".into() }],
+            epoch: 0,
         })
     }
     fn policy(secs: i64, storage: ReplayStorage) -> Policy {

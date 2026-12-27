@@ -207,6 +207,7 @@ pub type Consumer = Arc<dyn Fn(StreamEvent) + Send + Sync>;
 struct Assembler {
     slots: Vec<Option<TrackInfo>>,
     current: Option<Arc<StreamInfo>>,
+    epoch: i64,
 }
 
 pub struct Capture {
@@ -462,7 +463,11 @@ impl Capture {
 
         let titles = plan.map(|a| a.tracks()).unwrap_or_default();
         let assembler =
-            Arc::new(Mutex::new(Assembler { slots: vec![None; titles.len() + 1], current: None }));
+            Arc::new(Mutex::new(Assembler {
+                slots: vec![None; titles.len() + 1],
+                current: None,
+                epoch: gstutil::clock_now(),
+            }));
         let (first_tx, first_rx) = bounded::<()>(1);
         for track in 0..=titles.len() {
             let name = if track == 0 { "v".to_string() } else { format!("a{}", track - 1) };
@@ -508,11 +513,14 @@ impl Capture {
         }
 
         let mut sources = plan.map(|a| Sources::new(&pipeline, a.clone()));
-        if let Some(s) = &mut sources {
-            s.attach_missing();
-        }
         if pipeline.set_state(gst::State::Playing).is_err() {
             bail!("{}", gstutil::bus_error(&pipeline).unwrap_or_else(|| "o pipeline não iniciou".into()));
+        }
+        // Só depois de iniciar: um dispositivo de áudio indisponível não pode
+        // impedir a captura do vídeo.
+        if let Some(s) = &mut sources {
+            gstutil::settle(&pipeline, gst::State::Playing, Duration::from_secs(8))?;
+            s.attach_missing();
         }
         let (tx, rx) = unbounded();
         let sources = Arc::new(Mutex::new(sources));
@@ -566,6 +574,20 @@ impl Capture {
             s.set_volume(key, volume);
         }
     }
+    /// Acrescenta uma fonte à mixagem sem reiniciar a captura. Devolve `false`
+    /// quando a captura começou sem áudio e não há onde ligá-la.
+    pub fn add_audio(&self, spec: crate::audio::SourceSpec) -> bool {
+        match self.sources.lock().as_mut() {
+            Some(s) => {
+                s.add(spec);
+                true
+            }
+            None => false,
+        }
+    }
+    pub fn has_audio(&self, key: &str) -> bool {
+        self.sources.lock().as_ref().is_some_and(|s| s.contains(key))
+    }
     pub fn audio_errors(&self) -> Vec<(String, String)> {
         let guard = self.sources.lock();
         guard.iter().flat_map(|s| s.errors.clone()).collect()
@@ -613,7 +635,7 @@ impl Assembler {
         }
         self.slots[track] = Some(TrackInfo { kind, caps, title: title.into() });
         let tracks = self.slots.iter().cloned().collect::<Option<Vec<_>>>()?;
-        let info = Arc::new(StreamInfo { tracks });
+        let info = Arc::new(StreamInfo { tracks, epoch: self.epoch });
         self.current = Some(info.clone());
         Some(info)
     }
@@ -684,6 +706,7 @@ fn spawn_bus(
     tx: Sender<CaptureEvent>,
 ) -> Result<std::thread::JoinHandle<()>> {
     let bus = p.bus().context("bus")?;
+    let weak = p.downgrade();
     Ok(std::thread::Builder::new().name("capture-bus".into()).spawn(move || {
         let mut retry = Instant::now() + Duration::from_secs(3);
         while !stopping.load(Relaxed) {
@@ -700,6 +723,12 @@ fn spawn_bus(
             }
             let Some(msg) = bus.timed_pop(gst::ClockTime::from_mseconds(200)) else { continue };
             match msg.view() {
+                // Um elemento com defeito costuma enviar mais de um erro; os que
+                // chegam depois de ele ser removido não dizem respeito à captura.
+                gst::MessageView::Error(e)
+                    if let (Some(o), Some(p)) = (e.src(), weak.upgrade())
+                        && o != p.upcast_ref::<gst::Object>()
+                        && !o.has_as_ancestor(&p) => {}
                 gst::MessageView::Error(e) => {
                     let text = describe_error(e);
                     let audio = e.src().and_then(|o| {

@@ -1,1 +1,201 @@
-fn main(){}
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod logging;
+
+use anyhow::{Result, bail};
+use clap::{Parser, Subcommand};
+use rustclipper_core::estimate::{clock, human_bytes};
+use rustclipper_core::i18n::{self, tr};
+use rustclipper_core::settings;
+use rustclipper_engine::Client;
+use rustclipper_engine::protocol::{Command, Phase, RecordingState, Reply, Status};
+use std::process::ExitCode;
+
+/// Gravador de tela com replay instantâneo.
+///
+/// Sem argumentos, abre a interface. Os demais comandos controlam o processo
+/// de captura e podem ser associados a atalhos do ambiente gráfico.
+#[derive(Parser)]
+#[command(name = "rustclipper", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Cmd>,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Abre a interface.
+    Open {
+        /// Página inicial: home, capture, replay, gallery, editor, games,
+        /// performance, settings, diagnostics ou about.
+        #[arg(long)]
+        page: Option<String>,
+    },
+    /// Executa o processo de captura em primeiro plano.
+    Daemon {
+        /// Início junto com o sistema.
+        #[arg(long)]
+        autostart: bool,
+    },
+    /// Controla o replay instantâneo.
+    Replay {
+        #[command(subcommand)]
+        action: ReplayCmd,
+    },
+    /// Controla a gravação.
+    Recording {
+        #[command(subcommand)]
+        action: RecordingCmd,
+    },
+    /// Captura a tela.
+    Screenshot,
+    /// Liga ou desliga o microfone.
+    Microphone {
+        #[arg(value_parser = ["on", "off", "toggle"], default_value = "toggle")]
+        state: String,
+    },
+    /// Mostra o estado atual.
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Lista os monitores detectados.
+    Monitors,
+    /// Lista os codificadores e o resultado do teste de cada um.
+    Encoders,
+    /// Encerra o processo de captura, finalizando gravações em andamento.
+    Quit,
+}
+
+#[derive(Subcommand)]
+enum ReplayCmd {
+    /// Salva os últimos segundos.
+    Save {
+        #[arg(long)]
+        seconds: Option<u32>,
+    },
+    Enable,
+    Disable,
+}
+
+#[derive(Subcommand)]
+enum RecordingCmd {
+    Start,
+    Stop,
+    Pause,
+    Resume,
+    Toggle,
+}
+
+fn main() -> ExitCode {
+    #[cfg(windows)]
+    unsafe {
+        // Mostra a saída no terminal de onde o programa foi chamado.
+        use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("{e:#}");
+            eprintln!("rustclipper: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let dirs = rustclipper_engine::ipc::app_dirs()?;
+    i18n::set_language(settings::load(&dirs.settings_file()).settings.interface.language);
+    let mut client = Client::new(dirs.clone());
+    let command = match cli.command.unwrap_or(Cmd::Open { page: None }) {
+        Cmd::Open { page } => {
+            logging::init(&dirs.logs(), "interface")?;
+            return rustclipper_ui::run(dirs, page);
+        }
+        Cmd::Daemon { autostart } => {
+            logging::init(&dirs.logs(), "captura")?;
+            tracing::info!(autostart, "processo de captura");
+            return rustclipper_engine::run(dirs);
+        }
+        Cmd::Status { json } => {
+            let s = client.status(false)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&s)?);
+            } else {
+                print_status(&s);
+            }
+            return Ok(());
+        }
+        Cmd::Replay { action: ReplayCmd::Save { seconds } } => Command::SaveReplay { seconds },
+        Cmd::Replay { action: ReplayCmd::Enable } => Command::SetReplay(Some(true)),
+        Cmd::Replay { action: ReplayCmd::Disable } => Command::SetReplay(Some(false)),
+        Cmd::Recording { action } => match action {
+            RecordingCmd::Start => Command::StartRecording,
+            RecordingCmd::Stop => Command::StopRecording,
+            RecordingCmd::Pause => Command::PauseRecording(Some(true)),
+            RecordingCmd::Resume => Command::PauseRecording(Some(false)),
+            RecordingCmd::Toggle => Command::ToggleRecording,
+        },
+        Cmd::Screenshot => Command::Screenshot,
+        Cmd::Microphone { state } => Command::SetMicrophone(match state.as_str() {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        }),
+        Cmd::Monitors => Command::Monitors,
+        Cmd::Encoders => Command::Encoders,
+        Cmd::Quit => Command::Shutdown,
+    };
+    // Ligar algo inicia o processo de captura; o resto exige que ele exista.
+    if matches!(command, Command::SetReplay(Some(true)) | Command::StartRecording | Command::ToggleRecording) {
+        if !settings::load(&dirs.settings_file()).settings.first_run_done {
+            bail!(tr("error.setup_first"));
+        }
+        client.ensure_running()?;
+    }
+    match client.call(&command)?.0 {
+        Reply::Text(t) => println!("{t}"),
+        Reply::Monitors(list) => {
+            for m in list {
+                println!("{}\t{}\t{}x{}+{}+{}\t{:.2} Hz", m.id, m.label(), m.width, m.height, m.x, m.y, m.refresh_hz);
+            }
+        }
+        Reply::Encoders(list) => {
+            for e in list {
+                let result = e.error.as_deref().unwrap_or("ok").lines().next().unwrap_or("").to_string();
+                println!("{}\t{}\t{}\t{result}", e.id, e.codec.label(), e.family.label());
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn print_status(s: &Status) {
+    let phase = match &s.phase {
+        Phase::Idle => tr("phase.idle").to_string(),
+        Phase::AwaitingPermission => tr("phase.permission").into(),
+        Phase::Starting => tr("phase.starting").into(),
+        Phase::Capturing => tr("phase.capturing").into(),
+        Phase::Failed(e) => format!("{}: {e}", tr("state.error")),
+    };
+    println!("{}: {phase}", tr("nav.capture"));
+    let replay = if s.replay_enabled {
+        format!("{} / {}", clock(s.replay_available_ms as f64 / 1000.0), clock(s.replay_seconds as f64))
+    } else {
+        tr("common.off").into()
+    };
+    println!("{}: {replay}", tr("nav.replay"));
+    let recording = match s.recording {
+        RecordingState::Stopped => tr("common.off").to_string(),
+        _ => format!("{:?} {} {}", s.recording, clock(s.recorded_ms as f64 / 1000.0), human_bytes(s.recorded_bytes)),
+    };
+    println!("{}: {recording}", tr("state.recording"));
+    for o in &s.outputs {
+        println!(
+            "{}: {}x{} {:.1} FPS {:.0} kbps, {} ({}), {}",
+            o.label, o.width, o.height, o.fps, o.bitrate_kbps, o.encoder, o.encoder_family, o.path
+        );
+    }
+}
