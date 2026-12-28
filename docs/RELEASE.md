@@ -34,7 +34,11 @@ diferenças (`cargo xtask check-versions`).
 | número escolhido | `cargo xtask release --version 1.5.0` | 1.5.0 |
 
 `beta` e `rc` saem como *pre-release* e só são oferecidas a quem escolheu o canal Beta. Repetir o
-comando aumenta o último número, e `patch` ou `minor` chega à final.
+comando aumenta o último número, e `patch` ou `minor` chega à final. A final reúne sozinha as
+mudanças das versões de teste desde a última final, mesmo com "Não lançado" vazio.
+
+Não transforme uma versão de teste em final editando a página dela: a troca da tag quebra os links e
+os arquivos continuam sendo os da versão de teste. Rode **Nova versão** de novo.
 
 A tag oficial tem `v`, como `v0.2.1`. As tags `0.1.0` e `0.2.0`, criadas à mão, contam como as
 versões 0.1.0 e 0.2.0 e podem continuar ali. Publicar a mesma versão com e sem `v` é recusado,
