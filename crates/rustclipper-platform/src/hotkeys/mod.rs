@@ -218,6 +218,7 @@ impl Config {
 type Answer = Sender<Result<(), String>>;
 
 /// Pedidos ao dono dos atalhos, atendidos em ordem.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 enum Control {
     Config(Config),
     Reconnect,
@@ -397,6 +398,7 @@ impl Board {
     }
 
     /// A conexão caiu: nenhum atalho funciona até ela voltar.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn lost(&self, error: &str) {
         self.release_all();
         self.edit(|r| {
