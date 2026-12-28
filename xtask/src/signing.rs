@@ -146,7 +146,7 @@ fn setup(key: Option<&Path>, output: Option<&Path>, configure: bool) -> Result<(
         bail!("esta chave privada não é a de {PUBLIC}; nada foi alterado");
     }
     keys::register(&root, &public)?;
-    let trusted = signature::parse_keys(&std::fs::read_to_string(root.join(PUBLIC))?);
+    let trusted = signature::parse_keys(&crate::read(&root.join(PUBLIC))?);
     keys::prove(&sk, &trusted)?;
     println!("chave pública em {PUBLIC}: {public}");
     println!("teste de assinatura: aceita o texto assinado e recusa o alterado");
@@ -215,7 +215,11 @@ fn configure_github(key: &str, password: &str) -> Result<()> {
             .spawn()?;
         c.stdin.take().context("entrada do gh")?.write_all(value.as_bytes())?;
         if !c.wait()?.success() {
-            bail!("o GitHub não aceitou {name}");
+            bail!(
+                "o GitHub não aceitou {name}. Se o erro acima for 403, o token em uso não tem permissão: \
+                 apague as variáveis GH_TOKEN e GITHUB_TOKEN deste terminal, rode `gh auth login --web`, \
+                 `gh auth setup-git` e repita este comando"
+            );
         }
     }
     let names = secret_names()?;

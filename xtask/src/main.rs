@@ -95,6 +95,12 @@ enum Cmd {
 }
 
 /// Raiz do repositório, segundo o cargo que executou esta ferramenta.
+/// Texto de um arquivo do repositório. O Git para Windows grava com CRLF, e as
+/// comparações esperam LF.
+fn read(path: &std::path::Path) -> std::io::Result<String> {
+    Ok(std::fs::read_to_string(path)?.replace("\r\n", "\n"))
+}
+
 fn root() -> PathBuf {
     let here = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
     PathBuf::from(here).parent().map(PathBuf::from).unwrap_or_default()

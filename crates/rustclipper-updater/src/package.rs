@@ -1,8 +1,7 @@
 //! Conferência do pacote baixado e instalação pelo gerenciador do sistema.
 
 use crate::error::{Error, Result};
-use crate::http::Endpoints;
-use crate::installation::{Installation, Kind, Marker, SYSTEM_HELPER};
+use crate::installation::{Installation, Kind, SYSTEM_HELPER};
 use crate::manifest::{self, Artifact, Expected, Manifest};
 use crate::{download, signature};
 use semver::Version;
@@ -153,7 +152,8 @@ pub fn install_as_root(dir: &Path) -> Result<()> {
         .filter(|a| manifest::safe_name(&a.filename))
         .ok_or_else(|| Error::NoPackage(installed.format.label()))?;
     copy(&name.filename, name.size_bytes.min(manifest::MAX_PACKAGE))?;
-    let v = verify(safe.path(), &Endpoints::current().web, installed.format, &installed.version)?;
+    let v =
+        verify(safe.path(), &crate::http::Endpoints::current().web, installed.format, &installed.version)?;
     // O apt lê o pacote com um usuário próprio.
     std::fs::set_permissions(safe.path(), std::fs::Permissions::from_mode(0o755))?;
     std::fs::set_permissions(&v.file, std::fs::Permissions::from_mode(0o644))?;
@@ -186,8 +186,8 @@ pub fn install_as_root(dir: &Path) -> Result<()> {
 impl Installation {
     /// Marca do pacote do sistema, confirmada pelo gerenciador.
     #[cfg(unix)]
-    fn detect_system() -> Option<Marker> {
-        let marker = Marker::read(Path::new(crate::installation::SYSTEM_MARKER))?;
+    fn detect_system() -> Option<crate::installation::Marker> {
+        let marker = crate::installation::Marker::read(Path::new(crate::installation::SYSTEM_MARKER))?;
         let kind = Self::system().kind;
         (kind.is_package() && kind == marker.format).then_some(marker)
     }

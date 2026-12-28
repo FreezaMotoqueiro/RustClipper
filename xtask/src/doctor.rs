@@ -96,7 +96,7 @@ pub fn run() -> Result<()> {
         0 => r.line(Level::Ok, "nada sem commit"),
         n => r.line(Level::Warning, format!("{n} arquivos sem commit")),
     }
-    let log = std::fs::read_to_string(root.join("CHANGELOG.md"))?;
+    let log = crate::read(&root.join("CHANGELOG.md"))?;
     match notes::section(&log, notes::NEXT) {
         Some(s) if !s.is_empty() => r.line(Level::Ok, "mudanças descritas no CHANGELOG.md"),
         _ => r.line(
