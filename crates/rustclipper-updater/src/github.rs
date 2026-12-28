@@ -128,6 +128,18 @@ mod tests {
     }
 
     #[test]
+    fn next_versions_are_newer() {
+        let v = |s: &str| Version::parse(s).unwrap();
+        for (installed, tag) in [("0.2.1", "v0.2.2"), ("0.2.9", "v0.2.10"), ("0.3.0-beta.2", "v0.3.0")] {
+            let list = [r(&format!("v{installed}"), false, false), r(tag, false, false)];
+            for channel in [Channel::Stable, Channel::Beta] {
+                let (found, release) = newest(&list, channel).unwrap();
+                assert!(found > v(installed) && release.tag == tag, "{installed} para {tag}");
+            }
+        }
+    }
+
+    #[test]
     fn api_answer_is_understood() {
         let j = r#"{"tag_name":"v1.0.0","draft":false,"prerelease":false,"body":"x","published_at":"2026-12-27T00:00:00Z","outro":1}"#;
         let r: Release = serde_json::from_str(j).unwrap();
