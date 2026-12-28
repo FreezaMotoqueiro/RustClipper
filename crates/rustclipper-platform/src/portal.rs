@@ -1,14 +1,9 @@
-//! XDG Desktop Portal: captura de tela autorizada e atalhos no Wayland.
+//! XDG Desktop Portal: captura de tela autorizada no Wayland.
 
-use crate::hotkeys::{Bindings, OnHotkey, Status, pretty};
 use anyhow::{Context, Result, bail};
 use ashpd::desktop::PersistMode;
-use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
-use crossbeam_channel::Receiver;
-use futures_util::StreamExt;
 use parking_lot::Mutex;
-use std::collections::BTreeMap;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::Duration;
@@ -184,109 +179,12 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Converte `Ctrl+Shift+KeyR` para o formato da especificação de atalhos.
-fn trigger(text: &str) -> String {
-    pretty(text)
-        .split('+')
-        .map(|p| match p {
-            "Ctrl" => "CTRL".to_string(),
-            "Shift" => "SHIFT".into(),
-            "Alt" => "ALT".into(),
-            "Super" => "LOGO".into(),
-            k if k.len() == 1 => k.to_lowercase(),
-            k => k.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join("+")
-}
-
-pub(crate) fn shortcuts(
-    mut bindings: Bindings,
-    rx: Receiver<Bindings>,
-    status: Arc<Mutex<BTreeMap<String, Status>>>,
-    describe: fn(&str) -> String,
-    on: OnHotkey,
-) {
-    let rt = match runtime() {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::error!("atalhos do portal: {e}");
-            return;
-        }
-    };
-    loop {
-        let r = rt.block_on(serve(&bindings, &rx, &status, describe, &on));
-        match r {
-            Ok(Some(next)) => bindings = next,
-            Ok(None) => return,
-            Err(e) => {
-                let text = format!("{e:#}");
-                tracing::warn!("atalhos globais indisponíveis: {text}");
-                *status.lock() = bindings
-                    .iter()
-                    .filter(|(_, k)| !k.is_empty())
-                    .map(|(a, _)| (a.clone(), Status::Failed(text.clone())))
-                    .collect();
-                // Só tenta de novo quando o usuário mudar os atalhos.
-                match rx.recv() {
-                    Ok(next) => bindings = next,
-                    Err(_) => return,
-                }
-            }
-        }
-    }
-}
-
-async fn serve(
-    bindings: &Bindings,
-    rx: &Receiver<Bindings>,
-    status: &Mutex<BTreeMap<String, Status>>,
-    describe: fn(&str) -> String,
-    on: &OnHotkey,
-) -> Result<Option<Bindings>> {
-    let portal = GlobalShortcuts::new().await.context("portal GlobalShortcuts ausente")?;
-    let session = portal.create_session(Default::default()).await?;
-    let list: Vec<NewShortcut> = bindings
-        .iter()
-        .filter(|(_, k)| !k.is_empty())
-        .map(|(a, k)| NewShortcut::new(a, describe(a)).preferred_trigger(trigger(k).as_str()))
-        .collect();
-    if !list.is_empty() {
-        let bound = portal.bind_shortcuts(&session, &list, None, Default::default()).await?.response()?;
-        // O ambiente pode ter escolhido outra combinação.
-        *status.lock() = bound
-            .shortcuts()
-            .iter()
-            .map(|s| (s.id().to_string(), Status::Active(s.trigger_description().to_string())))
-            .collect();
-    }
-    let mut down = portal.receive_activated().await?;
-    let mut up = portal.receive_deactivated().await?;
-    let mut tick = tokio::time::interval(Duration::from_millis(500));
-    loop {
-        tokio::select! {
-            Some(e) = down.next() => on(e.shortcut_id(), true),
-            Some(e) = up.next() => on(e.shortcut_id(), false),
-            _ = tick.tick() => match rx.try_recv() {
-                Ok(next) => {
-                    let _ = session.close().await;
-                    return Ok(Some(next));
-                }
-                Err(crossbeam_channel::TryRecvError::Empty) => {}
-                Err(crossbeam_channel::TryRecvError::Disconnected) => return Ok(None),
-            },
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn conversions() {
-        assert_eq!(trigger("Ctrl+Shift+KeyR"), "CTRL+SHIFT+r");
-        assert_eq!(trigger("Ctrl+Shift+F12"), "CTRL+SHIFT+F12");
         assert_eq!(percent_decode("/home/z/V%C3%ADdeos/a%20b%"), "/home/z/Vídeos/a b%");
     }
 }

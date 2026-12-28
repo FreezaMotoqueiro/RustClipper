@@ -7,7 +7,7 @@ use rustclipper_media::meter::ChannelMeter;
 use rustclipper_media::preview::Want;
 use rustclipper_platform::audio_apps::AudioApp;
 use rustclipper_platform::games::Game;
-use rustclipper_platform::hotkeys::Status as HotkeyStatus;
+use rustclipper_platform::hotkeys::Report;
 use rustclipper_platform::monitors::Monitor;
 use rustclipper_platform::windows_list::Window;
 use rustclipper_updater as updater;
@@ -79,12 +79,51 @@ pub enum Command {
     Update(updater::Request),
     /// Notas da versão oferecida, em Markdown.
     UpdateNotes,
+    Hotkeys(HotkeyRequest),
+    /// Tecla de outro programa entregue pelo despachante. Responde na hora se a
+    /// ação foi aceita; se não, quem chamou executa a ação original.
+    HotkeyDispatch {
+        action: String,
+        /// Único por pressão, para um pedido repetido não executar duas vezes.
+        id: String,
+        /// Milissegundos desde 1970. Depois disto o pedido é recusado.
+        deadline_ms: u64,
+        alternative: bool,
+    },
     Shutdown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HotkeyRequest {
+    Reconnect,
+    /// Impõe a combinação escolhida aqui sobre a que o sistema guardou.
+    Apply(String),
+    /// Solta as teclas por alguns segundos, enquanto o usuário digita outra.
+    Suspend(bool),
+    /// Mostra o próximo evento da ação em vez de executá-la. `None` cancela.
+    Test(Option<String>),
+    /// Abre a tela de atalhos do sistema.
+    Configure,
+    /// Recebe a tecla que hoje é de outro programa, com a autorização do usuário.
+    Redirect(String),
+    /// Devolve a tecla ao dono original.
+    Restore(String),
+}
+
+/// O que aconteceu na última vez em que um atalho foi usado.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Outcome {
+    /// Milissegundos desde 1970.
+    pub at_ms: u64,
+    /// `None` enquanto a ação não termina.
+    pub ok: Option<bool>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Reply {
     Ok,
+    Dispatched(bool),
     Text(String),
     Error(String),
     Status(Box<Status>),
@@ -173,7 +212,9 @@ pub struct Status {
     /// A prévia sem captura depende de o usuário escolher a fonte.
     pub preview_needs_source: bool,
     pub game: Option<Game>,
-    pub hotkeys: BTreeMap<String, HotkeyStatus>,
+    pub hotkeys: Report,
+    /// Resultado da última ação pedida por atalho.
+    pub hotkey_outcomes: BTreeMap<String, Outcome>,
     pub cpu_percent: f32,
     pub memory: u64,
     pub free_space: u64,

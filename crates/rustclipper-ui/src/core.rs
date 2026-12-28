@@ -510,10 +510,10 @@ impl Core {
 
     /// Tecla associada a uma ação, para exibição.
     pub fn hotkey(&self, action: &str) -> Option<String> {
-        use rustclipper_platform::hotkeys::{Status as S, pretty};
-        match self.status.hotkeys.get(action) {
-            // No Wayland o sistema pode atribuir outra combinação.
-            Some(S::Active(k)) if !k.is_empty() => Some(pretty(k)),
+        use rustclipper_platform::hotkeys::pretty;
+        match self.status.hotkeys.shortcuts.get(action) {
+            // O sistema pode ter atribuído outra combinação.
+            Some(s) if s.slot.works() && !s.assigned.is_empty() => Some(s.assigned.clone()),
             _ => self.settings.hotkeys.get(action).filter(|k| !k.is_empty()).map(|k| pretty(k)),
         }
     }

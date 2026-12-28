@@ -4,6 +4,7 @@
 //! escrita em disco, finalização e diálogos do sistema acontecem em outras
 //! threads e devolvem o resultado por mensagens.
 
+use crate::dispatch::{Desk, now_ms};
 use crate::journal::{self, Entry, Journal};
 use crate::monitor::Monitor;
 use crate::protocol::*;
@@ -28,7 +29,7 @@ use rustclipper_media::preview::Decoder;
 use rustclipper_media::recorder::{Limits, Recorder, RecorderEvent};
 use rustclipper_media::{clock_now, replay_save, screenshot};
 use rustclipper_platform::games::{Catalog, Game, Scanner};
-use rustclipper_platform::hotkeys::Hotkeys;
+use rustclipper_platform::hotkeys::{self, Hotkeys};
 use rustclipper_platform::icon::State as IconState;
 use rustclipper_platform::tray::{Model, Tray};
 use rustclipper_platform::{Session, autostart, notify};
@@ -68,6 +69,7 @@ pub(crate) struct Shared {
     /// A interface está exportando um vídeo ou GIF.
     gui_busy: AtomicBool,
     detect_games: AtomicBool,
+    pub desk: Desk,
 }
 
 impl Shared {
@@ -84,6 +86,10 @@ impl Shared {
         drop(s);
         copy.audio_levels = self.monitor.peaks();
         copy
+    }
+
+    pub fn in_game(&self) -> bool {
+        self.status.lock().game.is_some()
     }
 
     fn gui_busy(&self) -> bool {
@@ -193,6 +199,9 @@ pub(crate) struct Engine {
     cast_pending: bool,
     push_to_talk: bool,
     hotkeys: Hotkeys,
+    /// Última ação pedida por cada atalho e as respostas ainda esperadas.
+    outcomes: BTreeMap<String, Outcome>,
+    waiting: Vec<(String, Receiver<Reply>)>,
     tray: Tray,
     tray_model: Model,
     events: VecDeque<Event>,
@@ -321,12 +330,15 @@ impl Engine {
                 let _ = tx.send(Msg::Action(a.into(), down));
             }
         };
-        let hotkeys = Hotkeys::start(
-            settings.hotkeys.clone(),
-            session == Session::Wayland,
-            |a| tr_dyn(&format!("action.{a}")),
-            Arc::new(act(&tx)),
-        );
+        *shared.desk.options.lock() = settings.hotkey_options.clone();
+        let hotkeys = Hotkeys::start(hotkeys::Setup {
+            config: hotkey_config(&settings),
+            session,
+            state: dirs.state.clone(),
+            describe: |a| tr_dyn(&format!("action.{a}")),
+            on: Arc::new(act(&tx)),
+        });
+        let _ = shared.desk.hotkeys.set(hotkeys.clone());
         let on_tray = act(&tx);
         let tray_model = Model::default();
         let tray = Tray::start(tray_model.clone(), Arc::new(move |a| on_tray(a, true)));
@@ -370,6 +382,8 @@ impl Engine {
             cast_pending: false,
             push_to_talk: false,
             hotkeys,
+            outcomes: BTreeMap::new(),
+            waiting: vec![],
             tray,
             tray_model,
             events: VecDeque::new(),
@@ -424,6 +438,8 @@ impl Engine {
 
     fn shutdown(&mut self) {
         tracing::info!("encerrando");
+        // Primeiro as teclas: nenhuma pode ficar presa a um programa fechando.
+        self.hotkeys.stop();
         let replay = std::mem::take(&mut self.want_replay);
         self.stop_recording();
         self.publish();
@@ -610,7 +626,8 @@ impl Engine {
         if !down {
             return;
         }
-        let ignored = crossbeam_channel::bounded(1).0;
+        self.outcomes.insert(a.into(), Outcome { at_ms: now_ms(), ..Default::default() });
+        let (reply, answer) = crossbeam_channel::bounded(1);
         let command = match a {
             "toggle_recording" => Command::ToggleRecording,
             "toggle_pause" => Command::PauseRecording(None),
@@ -626,6 +643,7 @@ impl Engine {
                 let root = self.library_root();
                 let _ = std::fs::create_dir_all(&root);
                 rustclipper_platform::open_path(&root);
+                self.finished(a, Ok(Reply::Ok));
                 return;
             }
             "quit" => Command::Shutdown,
@@ -634,8 +652,47 @@ impl Engine {
                 None => return,
             },
         };
-        if let Some(Err(e)) = self.command(command, &ignored) {
-            self.say(format!("{e:#}"), true);
+        match self.command(command, &reply) {
+            None => {
+                self.waiting.retain(|(w, _)| w != a);
+                self.waiting.push((a.into(), answer));
+            }
+            Some(r) => {
+                if let Err(e) = &r {
+                    self.say(format!("{e:#}"), true);
+                }
+                self.finished(a, r);
+            }
+        }
+    }
+
+    /// Anota como terminou uma ação pedida por atalho.
+    fn finished(&mut self, action: &str, r: Result<Reply>) {
+        let o = self.outcomes.entry(action.into()).or_default();
+        (o.ok, o.text) = match r {
+            Ok(Reply::Error(e)) => (Some(false), e),
+            Err(e) => (Some(false), format!("{e:#}")),
+            Ok(Reply::Text(t)) => (Some(true), t),
+            Ok(_) => (Some(true), String::new()),
+        };
+        tracing::debug!(action, ok = ?o.ok, "ação de atalho concluída");
+    }
+
+    fn poll_outcomes(&mut self) {
+        let mut done = vec![];
+        self.waiting.retain(|(a, rx)| match rx.try_recv() {
+            Err(crossbeam_channel::TryRecvError::Empty) => true,
+            Ok(r) => {
+                done.push((a.clone(), Ok(r)));
+                false
+            }
+            Err(e) => {
+                done.push((a.clone(), Err(anyhow!(e))));
+                false
+            }
+        });
+        for (a, r) in done {
+            self.finished(&a, r);
         }
     }
 
@@ -775,6 +832,25 @@ impl Engine {
                 self.quit = true;
                 ok
             }
+            // A tecla já mudou de dono; aqui fica a preferência do usuário.
+            Command::Hotkeys(r) => {
+                let o = &mut self.settings.hotkey_options;
+                match r {
+                    HotkeyRequest::Redirect(a) => {
+                        o.prioritized.insert(a);
+                        if o.priority == HotkeyPriority::Normal {
+                            o.priority = HotkeyPriority::WhileRunning;
+                        }
+                    }
+                    HotkeyRequest::Restore(a) => {
+                        o.prioritized.remove(&a);
+                    }
+                    _ => {}
+                }
+                *self.shared.desk.options.lock() = o.clone();
+                self.persist();
+                ok
+            }
             // Respondidos em `server::serve`.
             Command::Status { .. }
             | Command::Monitors
@@ -783,6 +859,7 @@ impl Engine {
             | Command::AudioApps
             | Command::Encoders
             | Command::Meters
+            | Command::HotkeyDispatch { .. }
             | Command::Preview { .. } => ok,
         })
     }
@@ -819,15 +896,22 @@ impl Engine {
                 tr_dyn(&format!("action.{b}"))
             );
         }
-        for (_, k) in new.hotkeys.iter().filter(|(_, k)| !k.is_empty()) {
-            rustclipper_platform::hotkeys::validate(k).map_err(|e| anyhow!("{k}: {e}"))?;
+        // Só o que mudou: uma combinação antiga não pode impedir de salvar o resto.
+        let changed = |(a, k): &(&String, &String)| !k.is_empty() && self.settings.hotkeys.get(*a) != Some(*k);
+        for (_, k) in new.hotkeys.iter().filter(changed) {
+            hotkeys::validate(k).map_err(|e| anyhow!("{}: {e}", hotkeys::pretty(k)))?;
         }
         let old = std::mem::replace(&mut self.settings, new);
         let s = &self.settings;
         i18n::set_language(s.interface.language);
         self.shared.detect_games.store(s.detect_games, Relaxed);
-        if old.hotkeys != s.hotkeys {
-            self.hotkeys.update(s.hotkeys.clone());
+        *self.shared.desk.options.lock() = s.hotkey_options.clone();
+        let registered = |s: &Settings| {
+            let o = &s.hotkey_options;
+            (s.hotkeys.clone(), o.backend, o.priority == HotkeyPriority::Disabled)
+        };
+        if registered(&old) != registered(s) {
+            self.hotkeys.update(hotkey_config(s));
         }
         let startup = s.first_run_done && (old.startup != s.startup || !old.first_run_done);
         if (old.replay.storage, old.replay.ram_limit_mb, old.replay.disk_limit_mb)
@@ -1685,6 +1769,8 @@ impl Engine {
     // ---- estado publicado ------------------------------------------------
 
     fn publish(&mut self) {
+        self.shared.desk.alive();
+        self.poll_outcomes();
         let mut s = Status {
             version: rustclipper_core::VERSION.into(),
             session: format!("{:?}", self.session),
@@ -1696,7 +1782,8 @@ impl Engine {
             microphone: self.settings.audio.microphone.enabled,
             outputs: self.outputs.iter().map(|o| o.status.clone()).collect(),
             game: self.game.clone(),
-            hotkeys: self.hotkeys.status(),
+            hotkeys: self.hotkeys.report(),
+            hotkey_outcomes: self.outcomes.clone(),
             cpu_percent: self.cpu,
             memory: self.memory,
             free_space: self.free,
@@ -1908,6 +1995,10 @@ impl SaveJob {
         }
         r
     }
+}
+
+fn hotkey_config(s: &Settings) -> hotkeys::Config {
+    hotkeys::Config { bindings: s.hotkeys.clone(), options: s.hotkey_options.clone() }
 }
 
 fn take_screenshot(
