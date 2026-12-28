@@ -8,7 +8,7 @@ hardware real.
 **Última tarefa concluída:** instaladores, assinatura e publicação. As versões 0.1.0 e 0.2.0
 saíram só como página, sem arquivos; a próxima é a 0.2.1.
 
-**Depende do mantenedor:** criar a chave de assinatura, cadastrar os secrets e
+**Depende do mantenedor:** cadastrar os secrets e
 lançar a 0.2.1 pelo botão **Nova versão** ([docs/SIGNING.md](docs/SIGNING.md)).
 
 ## Significado dos estados
@@ -51,9 +51,9 @@ lançar a 0.2.1 pelo botão **Nova versão** ([docs/SIGNING.md](docs/SIGNING.md)
 | Atualização pela interface: AppImage, Arch, Debian/Ubuntu, Fedora, instalador e portátil do Windows | [CONCLUÍDO E TESTADO] com versões e chave de teste |
 | AppImage no menu de aplicativos | [CONCLUÍDO E TESTADO] em ambiente virtual; no Plasma, pendente |
 | Pedido de senha do Polkit no Plasma | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
-| `signing setup`, `signing status` e `release doctor` | [CONCLUÍDO E TESTADO] com chave descartável; `--configure-github` e o Windows, pendentes |
+| `signing setup`, `signing status` e `release doctor` | [CONCLUÍDO E TESTADO] com chave descartável; chave real criada no Windows; `--configure-github` pendente |
 | `cargo xtask release` e script de publicação | [CONCLUÍDO E TESTADO] com repositório local e GitHub simulado |
-| Workflow Publicação | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; falta a chave e uma tag real |
+| Workflow Publicação | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; faltam os secrets e uma tag real |
 | Assinaturas Authenticode e GPG | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; testadas com chaves descartáveis, faltam as reais |
 | Página de download | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; falta ligar o GitHub Pages |
 | `rustclipper-bin` para o AUR | [PARCIAL]; modelo escrito, não testado nem publicado |

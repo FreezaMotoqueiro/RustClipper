@@ -162,7 +162,7 @@ pub fn run(a: &Args) -> Result<()> {
         problems
             .push("falta a chave de assinatura; rode `cargo xtask signing setup` (docs/SIGNING.md)".into());
     }
-    let log = std::fs::read_to_string(root.join(CHANGELOG))?;
+    let log = crate::read(&root.join(CHANGELOG))?;
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     let changed = move_changes(&log, &new, &date);
     if let Err(e) = &changed {

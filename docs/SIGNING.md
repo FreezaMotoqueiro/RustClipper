@@ -53,6 +53,17 @@ Com o [GitHub CLI](https://cli.github.com) instalado e depois de `gh auth login`
 cargo xtask signing setup --configure-github
 ```
 
+Se a chave não estiver na pasta padrão, acrescente `--key` e o caminho do arquivo.
+
+Se aparecer *HTTP 403: Resource not accessible by personal access token*, o `gh` está usando um token
+sem permissão. Entre pelo navegador e repita o comando. No PowerShell:
+
+```powershell
+Remove-Item Env:GH_TOKEN, Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+gh auth login --web --hostname github.com --git-protocol https
+gh auth setup-git
+```
+
 Ele mostra o que vai gravar, pede confirmação e cria o environment `release` se faltar. Regras de
 proteção que já existam não são alteradas.
 

@@ -36,7 +36,7 @@ pub struct Options {
 
 pub fn render(root: &Path, o: &Options) -> Result<String> {
     let v = crate::version::current(root)?;
-    let changelog = std::fs::read_to_string(root.join("CHANGELOG.md"))?;
+    let changelog = crate::read(&root.join("CHANGELOG.md"))?;
     let changes =
         section(&changelog, &v.to_string()).with_context(|| format!("CHANGELOG.md sem a seção {v}"))?;
     let generated = o.generated.as_ref().map(std::fs::read_to_string).transpose()?.unwrap_or_default();

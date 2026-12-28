@@ -15,9 +15,8 @@ Restrições de projeto estão em [docs/limitations.md](docs/limitations.md).
 - Gravar três monitores em arquivos separados começou cerca de um segundo depois
   do comando na máquina de teste sem GPU.
 - O instalador do Windows não tem assinatura digital, e o SmartScreen pode avisar.
-- O atualizador recusa tudo enquanto a chave pública do projeto não for criada
-  ([docs/SIGNING.md](docs/SIGNING.md)). A 0.1.0 e a 0.2.0 saíram sem
-  instaladores e sem chave, e não se atualizam sozinhas.
+- A 0.1.0 e a 0.2.0 saíram sem instaladores e sem chave pública, e não se atualizam
+  sozinhas. É preciso instalar a 0.2.1 à mão.
 - `chrono` está sem manutenção e a acessibilidade do egui usa um `zbus` com uma falha
   que pode desligá-la, sem afetar a captura. As duas exceções estão justificadas em
   `deny.toml`.

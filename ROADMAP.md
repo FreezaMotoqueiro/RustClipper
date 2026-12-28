@@ -13,7 +13,7 @@ Os estados estão explicados em [PROJECT_STATUS.md](PROJECT_STATUS.md).
 | 7. Galeria | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] | biblioteca com milhares de vídeos |
 | 8. Editor | [PARCIAL] | corte inteligente, forma de onda |
 | 9. Otimização | [PARCIAL] | medir com placa real e comparar com outros programas |
-| 10. Distribuição e atualizações | [PARCIAL] | chave e primeira publicação; Flatpak; Authenticode |
+| 10. Distribuição e atualizações | [PARCIAL] | secrets e primeira publicação; Flatpak; Authenticode |
 
 ## Próximos passos, por prioridade
 
@@ -22,7 +22,7 @@ Os estados estão explicados em [PROJECT_STATUS.md](PROJECT_STATUS.md).
 2. Rodar no Windows 11 com placa de vídeo e um jogo.
 3. Sessões de 30 minutos, 1, 4 e 8 horas acompanhando memória e sincronia.
 4. HDR e 10 bits.
-5. Criar a chave de assinatura e publicar a 0.2.1 ([docs/RELEASE.md](docs/RELEASE.md));
+5. Cadastrar os secrets e publicar a 0.2.1 ([docs/RELEASE.md](docs/RELEASE.md));
    depois, Flatpak.
 6. Corte inteligente e forma de onda no editor.
 7. Overlay opcional, sem injetar código em jogos.

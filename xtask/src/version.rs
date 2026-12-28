@@ -46,14 +46,14 @@ fn find(toml: &str) -> Option<std::ops::Range<usize>> {
 }
 
 pub fn current(root: &Path) -> Result<Version> {
-    let t = std::fs::read_to_string(root.join("Cargo.toml"))?;
+    let t = crate::read(&root.join("Cargo.toml"))?;
     let r = find(&t).context("versão não encontrada no Cargo.toml")?;
     Ok(Version::parse(&t[r])?)
 }
 
 fn edit(root: &Path, file: &str, f: impl FnOnce(&str) -> Result<String>) -> Result<()> {
     let p = root.join(file);
-    let old = std::fs::read_to_string(&p).with_context(|| file.to_string())?;
+    let old = crate::read(&p).with_context(|| file.to_string())?;
     let new = f(&old).with_context(|| file.to_string())?;
     if new != old {
         std::fs::write(&p, new)?;
@@ -127,7 +127,7 @@ pub fn set(root: &Path, v: &Version) -> Result<()> {
 /// Todos os arquivos concordam com o Cargo.toml?
 pub fn check(root: &Path) -> Result<()> {
     let v = current(root)?;
-    let read = |f: &str| std::fs::read_to_string(root.join(f)).with_context(|| f.to_string());
+    let read = |f: &str| crate::read(&root.join(f)).with_context(|| f.to_string());
     let arch = Format::Arch.apply(&v);
     let wanted = [
         (PKGBUILD, format!("\npkgver={arch}\n")),
@@ -172,7 +172,7 @@ pub fn verify_tag(root: &Path, tag: &str) -> Result<()> {
         bail!("{v}: só versões finais, beta e rc são publicadas");
     }
     check(root)?;
-    crate::notes::section(&std::fs::read_to_string(root.join("CHANGELOG.md"))?, &v.to_string())
+    crate::notes::section(&crate::read(&root.join("CHANGELOG.md"))?, &v.to_string())
         .with_context(|| format!("CHANGELOG.md não tem a seção {v}"))?;
     match History::local(root) {
         Ok(h) => {
@@ -204,6 +204,18 @@ mod tests {
         check(&crate::root()).unwrap();
         assert!(verify_tag(&crate::root(), "v99.0.0").is_err());
         assert!(verify_tag(&crate::root(), "ultima").is_err());
+    }
+
+    #[test]
+    fn windows_line_endings_are_not_a_difference() {
+        let dir = tempfile::tempdir().unwrap();
+        for f in ["Cargo.toml", "Cargo.lock", PKGBUILD, SRCINFO, METAINFO, README] {
+            let to = dir.path().join(f);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            let text = crate::read(&crate::root().join(f)).unwrap();
+            std::fs::write(to, text.replace('\n', "\r\n")).unwrap();
+        }
+        check(dir.path()).unwrap();
     }
 
     #[test]

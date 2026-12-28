@@ -181,7 +181,7 @@ fn generate_test(output: &Path) -> Result<()> {
 
 /// Chaves públicas do arquivo, que pode ter mudado depois da compilação.
 pub fn registered(root: &Path) -> Result<Vec<String>> {
-    let t = std::fs::read_to_string(root.join(PUBLIC))?;
+    let t = crate::read(&root.join(PUBLIC))?;
     Ok(t.lines().map(str::trim).filter(|l| l.starts_with("RW")).map(String::from).collect())
 }
 
@@ -190,7 +190,7 @@ pub fn register(root: &Path, public: &str) -> Result<()> {
         return Ok(());
     }
     let p = root.join(PUBLIC);
-    let mut text = std::fs::read_to_string(&p)?;
+    let mut text = crate::read(&p)?;
     text.push_str(&format!("{public}\n"));
     std::fs::write(&p, text)?;
     Ok(())
