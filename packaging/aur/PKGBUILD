@@ -1,0 +1,31 @@
+# Modelo do pacote rustclipper-bin para o AUR. NÃO foi publicado lá.
+# Reaproveita o pacote oficial do GitHub, sem compilar. Antes de usar: ajuste
+# pkgver, rode `updpkgsums`, teste com `makepkg -si` e gere o .SRCINFO.
+pkgname=rustclipper-bin
+pkgver=0.2.1
+pkgrel=1
+pkgdesc='Screen recorder with instant replay (official binaries)'
+arch=('x86_64')
+url='https://github.com/FreezaMotoqueiro/RustClipper'
+license=('MIT')
+depends=('gstreamer' 'gst-plugins-base-libs' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad'
+         'gst-plugin-pipewire' 'pipewire' 'glib2' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon'
+         'hicolor-icon-theme')
+optdepends=('gst-plugin-va: codificação por hardware em GPUs AMD e Intel (VA-API)'
+            'mesa: driver VA-API das Radeon'
+            'gst-plugins-ugly: H.264 pela CPU (x264)'
+            'gst-libav: decodificadores adicionais'
+            'xdg-desktop-portal-kde: captura e atalhos no Plasma com Wayland'
+            'xdg-desktop-portal-gnome: captura no GNOME com Wayland')
+provides=('rustclipper')
+conflicts=('rustclipper')
+options=('!strip' '!debug')
+source=("$url/releases/download/v$pkgver/rustclipper-$pkgver-1-x86_64.pkg.tar.zst")
+sha256sums=('PREENCHER_COM_UPDPKGSUMS')
+
+package() {
+  cp -r "$srcdir/usr" "$pkgdir/"
+  # O AUR cuida das atualizações: sem o auxiliar nem a permissão dele.
+  rm -r "$pkgdir/usr/lib/rustclipper" "$pkgdir/usr/share/polkit-1"
+  printf '{"schema":1,"format":"aur","version":"%s"}\n' "$pkgver" >"$pkgdir/usr/share/rustclipper/distribution.json"
+}

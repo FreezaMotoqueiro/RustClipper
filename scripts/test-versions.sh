@@ -38,7 +38,7 @@ for v in 1.0.0-test.1 1.0.0-test.2; do
         esac
     done
     CARGO_MANIFEST_DIR=$tree/xtask "$out/xtask" manifest --dir "$tree/dist" --web "http://127.0.0.1:$port" --partial
-    CARGO_MANIFEST_DIR=$tree/xtask "$out/xtask" sign --dir "$tree/dist"
+    CARGO_MANIFEST_DIR=$tree/xtask "$out/xtask" sign --test-key --dir "$tree/dist"
     rm -rf "${out:?}/v$v"; mv "$tree/dist" "$out/v$v"
 done
 rm -rf "$tree"

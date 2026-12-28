@@ -1,7 +1,8 @@
 //! `cargo xtask release`: prepara e, se pedido, envia uma versão.
 
+use crate::history::{History, OLD_LINE, page, tag_name};
 use crate::notes::{NEXT, section};
-use crate::version;
+use crate::{git, version};
 use anyhow::{Context, Result, bail};
 use rustclipper_updater::REPOSITORY_URL;
 use semver::{Prerelease, Version};
@@ -16,10 +17,23 @@ pub enum Level {
     Patch,
     Minor,
     Major,
+    /// Próxima versão de testes: 1.3.0-beta.1, -beta.2…
+    Beta,
+    /// Próxima candidata a final: 1.3.0-rc.1, -rc.2…
+    Rc,
+}
+
+#[derive(clap::Subcommand)]
+pub enum Action {
+    /// Mostra o que falta para publicar, sem mudar nada.
+    Doctor,
 }
 
 #[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 pub struct Args {
+    #[command(subcommand)]
+    pub action: Option<Action>,
     /// Que parte do número aumentar.
     #[arg(value_enum, required_unless_present_any = ["version", "dry_run"], conflicts_with = "version")]
     level: Option<Level>,
@@ -38,13 +52,25 @@ pub struct Args {
     /// Não roda formatação, clippy e testes aqui; o GitHub roda de novo.
     #[arg(long)]
     skip_checks: bool,
+    /// Permite uma versão menor que a mais nova, para corrigir uma linha antiga.
+    #[arg(long, requires = "version")]
+    old_line: bool,
 }
 
 fn next(v: &Version, level: Level) -> Version {
     let mut n = Version::new(v.major, v.minor, v.patch);
     // 1.3.0-beta.1 já é o caminho para a 1.3.0.
     let pending = !v.pre.is_empty();
+    let numbered = |kind: &str| {
+        let mut n = if pending { n.clone() } else { Version::new(v.major, v.minor + 1, 0) };
+        let (now, count) = v.pre.as_str().split_once('.').unwrap_or_default();
+        let count = if now == kind { count.parse::<u64>().unwrap_or(0) + 1 } else { 1 };
+        n.pre = Prerelease::new(&format!("{kind}.{count}")).unwrap_or_default();
+        n
+    };
     match level {
+        Level::Beta => return numbered("beta"),
+        Level::Rc => return numbered("rc"),
         Level::Patch if pending => {}
         Level::Patch => n.patch += 1,
         Level::Minor if pending && v.patch == 0 => {}
@@ -55,10 +81,7 @@ fn next(v: &Version, level: Level) -> Version {
     n
 }
 
-fn validate(new: &Version, old: &Version) -> Result<()> {
-    if new <= old {
-        bail!("{new} não é maior que a versão atual, {old}");
-    }
+fn validate(new: &Version) -> Result<()> {
     if !new.build.is_empty() || !rustclipper_updater::accepts(rustclipper_updater::Channel::Beta, new) {
         bail!("{new}: use uma versão final, -beta.N ou -rc.N");
     }
@@ -83,14 +106,6 @@ fn move_changes(text: &str, v: &Version, date: &str) -> Result<String> {
     Ok(text.replacen(&head, &format!("{head}\n## {v} ({date})\n"), 1))
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let o = Command::new("git").args(args).current_dir(root).output()?;
-    if !o.status.success() {
-        bail!("git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim());
-    }
-    Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
-}
-
 fn run_visible(root: &Path, program: &str, args: &[&str]) -> Result<()> {
     println!("> {} {}", Path::new(program).file_stem().unwrap_or_default().to_string_lossy(), args.join(" "));
     let s = Command::new(program).args(args).current_dir(root).stdin(Stdio::null()).status()?;
@@ -101,15 +116,29 @@ fn run_visible(root: &Path, program: &str, args: &[&str]) -> Result<()> {
 }
 
 pub fn run(a: &Args) -> Result<()> {
+    if let Some(Action::Doctor) = a.action {
+        return crate::doctor::run();
+    }
     let root = crate::root();
     let old = version::current(&root)?;
-    let new = a.version.clone().unwrap_or_else(|| next(&old, a.level.unwrap_or(Level::Patch)));
-    validate(&new, &old)?;
-    let tag = format!("v{new}");
-    println!("versão atual {old}, nova {new}\n");
-
     // Situação do repositório.
     let mut problems = vec![];
+    let history = History::all(&root).or_else(|e| {
+        problems.push(format!("não foi possível consultar as tags do GitHub: {e}"));
+        History::local(&root)
+    })?;
+    // Uma tag criada à mão pode estar à frente do número no código.
+    let base = history.newest().filter(|t| **t > old).unwrap_or(&old).clone();
+    let new = a.version.clone().unwrap_or_else(|| next(&base, a.level.unwrap_or(Level::Patch)));
+    validate(&new)?;
+    let tag = tag_name(&new);
+    println!("versão no código {old}, maior versão existente {base}, nova {new}\n");
+    if new <= old && !a.old_line {
+        problems.push(format!("{new} não é maior que a versão no código, {old}"));
+    }
+    if let Err(e) = history.check(&new, None, a.old_line) {
+        problems.push(e.to_string());
+    }
     let dirty = git(&root, &["status", "--porcelain"])?;
     if !dirty.is_empty() {
         problems.push(format!("há alterações sem commit:\n{dirty}"));
@@ -118,14 +147,8 @@ pub fn run(a: &Args) -> Result<()> {
     if branch != "main" {
         problems.push(format!("a publicação parte de main, e não de {branch}"));
     }
-    if !git(&root, &["tag", "--list", &tag])?.is_empty() {
-        problems.push(format!("a tag {tag} já existe neste computador"));
-    }
-    match git(&root, &["ls-remote", "origin", &format!("refs/tags/{tag}"), "refs/heads/main"]) {
+    match git(&root, &["ls-remote", "origin", "refs/heads/main"]) {
         Ok(refs) => {
-            if refs.contains("refs/tags/") {
-                problems.push(format!("a tag {tag} já existe no GitHub"));
-            }
             let head = git(&root, &["rev-parse", "HEAD"])?;
             let remote =
                 refs.lines().find(|l| l.ends_with("refs/heads/main")).and_then(|l| l.split('\t').next());
@@ -136,7 +159,8 @@ pub fn run(a: &Args) -> Result<()> {
         Err(e) => problems.push(format!("não foi possível consultar o GitHub: {e}")),
     }
     if rustclipper_updater::signature::trusted_keys().is_empty() {
-        problems.push("nenhuma chave pública embutida; veja docs/SIGNING.md".into());
+        problems
+            .push("falta a chave de assinatura; rode `cargo xtask signing setup` (docs/SIGNING.md)".into());
     }
     let log = std::fs::read_to_string(root.join(CHANGELOG))?;
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
@@ -196,7 +220,11 @@ pub fn run(a: &Args) -> Result<()> {
     git(&root, &add)?;
     let title = format!("RustClipper {new}");
     git(&root, &["commit", "-m", &title])?;
-    git(&root, &["tag", "-a", &tag, "-m", &title])?;
+    let mut message = vec!["tag", "-a", &tag, "-m", &title];
+    if a.old_line {
+        message.extend(["-m", OLD_LINE]);
+    }
+    git(&root, &message)?;
     println!("commit e tag {tag} criados");
     if !a.publish {
         println!("para publicar: git push --atomic origin main {tag}");
@@ -207,7 +235,7 @@ pub fn run(a: &Args) -> Result<()> {
     git(&root, &["push", "--atomic", "origin", "HEAD:refs/heads/main", &format!("refs/tags/{tag}")])
         .with_context(|| format!("nada foi publicado; a tag {tag} existe só aqui"))?;
     println!("\nenviado. Acompanhe em {REPOSITORY_URL}/actions/workflows/release.yml");
-    println!("a versão vai aparecer em {REPOSITORY_URL}/releases/tag/{tag}");
+    println!("a versão vai aparecer em {}", page(&tag));
     Ok(())
 }
 
@@ -238,6 +266,12 @@ mod tests {
             ("1.3.0-beta.2", Level::Patch, "1.3.0"),
             ("1.3.1-rc.1", Level::Minor, "1.4.0"),
             ("2.0.0-rc.1", Level::Major, "2.0.0"),
+            ("0.2.0", Level::Patch, "0.2.1"),
+            ("0.2.9", Level::Patch, "0.2.10"),
+            ("0.2.1", Level::Beta, "0.3.0-beta.1"),
+            ("0.3.0-beta.9", Level::Beta, "0.3.0-beta.10"),
+            ("0.3.0-beta.9", Level::Rc, "0.3.0-rc.1"),
+            ("0.3.0-rc.1", Level::Rc, "0.3.0-rc.2"),
         ] {
             assert_eq!(next(&v(from), level), v(to), "{from} {level:?}");
         }
@@ -245,14 +279,11 @@ mod tests {
 
     #[test]
     fn bad_versions_are_refused() {
-        let old = v("1.2.0");
-        for bad in
-            ["1.2.0", "1.1.9", "1.2.0-beta.1", "1.3.0-alpha.1", "1.3.0-beta", "1.3.0-beta.x", "1.3.0+a"]
-        {
-            assert!(validate(&v(bad), &old).is_err(), "{bad}");
+        for bad in ["1.3.0-alpha.1", "1.3.0-beta", "1.3.0-beta.x", "1.3.0+a"] {
+            assert!(validate(&v(bad)).is_err(), "{bad}");
         }
         for good in ["1.2.1", "1.3.0-beta.1", "1.3.0-rc.10", "2.0.0"] {
-            assert!(validate(&v(good), &old).is_ok(), "{good}");
+            assert!(validate(&v(good)).is_ok(), "{good}");
         }
     }
 

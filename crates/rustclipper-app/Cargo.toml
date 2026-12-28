@@ -34,3 +34,6 @@ path = "src/main.rs"
 [features]
 # Servidor de atualizações de teste; nunca nos pacotes publicados.
 test-server = ["rustclipper-engine/test-server"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustclipper-platform.workspace = true

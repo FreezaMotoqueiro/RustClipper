@@ -64,6 +64,27 @@ fn general(ui: &mut Ui, core: &mut Core) {
             &mut s.startup.close_to_tray,
         );
         theme::toggle_row(ui, tr("settings.detect_games"), tr("settings.detect_hint"), &mut s.detect_games);
+        #[cfg(target_os = "linux")]
+        menu_row(ui, core);
+    });
+}
+
+/// Só no AppImage: os pacotes já entram no menu ao serem instalados.
+#[cfg(target_os = "linux")]
+fn menu_row(ui: &mut Ui, core: &mut Core) {
+    use rustclipper_platform::menu;
+    if !menu::available() {
+        return;
+    }
+    theme::row(ui, tr("menu.title"), tr("menu.hint"), |ui| {
+        if menu::is_added() {
+            if ui.button(tr("menu.remove")).clicked() {
+                core.settings.interface.menu_offered = true;
+                core.report(menu::remove());
+            }
+        } else if ui.button(tr("menu.add")).clicked() {
+            core.add_to_menu();
+        }
     });
 }
 

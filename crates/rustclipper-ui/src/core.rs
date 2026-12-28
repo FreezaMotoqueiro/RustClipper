@@ -93,6 +93,8 @@ pub struct Core {
     seen_event: Option<u64>,
     logo: Option<TextureHandle>,
     pub window: Option<(f32, f32)>,
+    #[cfg(target_os = "linux")]
+    pub offer_menu: bool,
     /// FPS e bitrate recentes, para os gráficos.
     pub history: VecDeque<(f64, f64, f32)>,
     sampled: Instant,
@@ -138,6 +140,8 @@ impl Core {
             seen_event: None,
             logo: None,
             window: None,
+            #[cfg(target_os = "linux")]
+            offer_menu: rustclipper_platform::menu::worth_offering(),
             history: VecDeque::new(),
             sampled: Instant::now(),
             notes: None,
@@ -320,6 +324,15 @@ impl Core {
             self.toasts.pop_front();
         }
         self.ctx.request_repaint();
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn add_to_menu(&mut self) {
+        self.settings.interface.menu_offered = true;
+        match rustclipper_platform::menu::add() {
+            Ok(p) => self.toast(tr_with("menu.added", &[("path", &p.display().to_string())]), false),
+            Err(e) => self.report(Err(e)),
+        }
     }
 
     pub fn report(&mut self, r: Result<()>) {

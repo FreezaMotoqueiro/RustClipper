@@ -39,7 +39,7 @@ não há caminho até a instalação que não passe pela conferência.
   "channel": "stable",
   "published_at": "2027-01-10T12:00:00Z",
   "repository": "FreezaMotoqueiro/RustClipper",
-  "minimum_updater_version": "0.2.0",
+  "minimum_updater_version": "0.2.1",
   "artifacts": [{
     "platform": "linux",
     "architecture": "x86_64",
@@ -123,4 +123,6 @@ rustclipper update status | check | download | install | install-on-exit | cance
 - Em pacotes do sistema a volta à versão anterior não é automática.
 - O instalador do Windows não tem Authenticode, e o SmartScreen pode avisar na
   primeira instalação.
+- A 0.2.1 é a primeira versão que se atualiza. As anteriores não têm chave pública
+  embutida e precisam de uma instalação manual ([SIGNING.md](SIGNING.md)).
 - Só x86_64.

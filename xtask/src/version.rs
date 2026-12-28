@@ -1,6 +1,7 @@
 //! A versão existe em um só lugar, `[workspace.package]` no Cargo.toml. Os
 //! formatos de pacote que não podem lê-la são reescritos a partir dela.
 
+use crate::history::{History, OLD_LINE};
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use std::path::Path;
@@ -8,6 +9,7 @@ use std::process::Command;
 
 const PKGBUILD: &str = "packaging/arch/PKGBUILD";
 const SRCINFO: &str = "packaging/arch/.SRCINFO";
+const README: &str = "README.md";
 const METAINFO: &str = "packaging/linux/io.github.freezamotoqueiro.RustClipper.metainfo.xml";
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -79,8 +81,8 @@ fn replace_line(text: &str, key: &str, value: &str) -> Result<String> {
 }
 
 /// Arquivos que `set` altera.
-pub fn files() -> [&'static str; 5] {
-    ["Cargo.toml", "Cargo.lock", PKGBUILD, SRCINFO, METAINFO]
+pub fn files() -> [&'static str; 6] {
+    ["Cargo.toml", "Cargo.lock", PKGBUILD, SRCINFO, METAINFO, README]
 }
 
 pub fn set(root: &Path, v: &Version) -> Result<()> {
@@ -110,6 +112,7 @@ pub fn set(root: &Path, v: &Version) -> Result<()> {
         let at = at + kept[at..].find('\n').context("linha incompleta")? + 1;
         Ok(format!("{}{line}{}", &kept[..at], &kept[at..]))
     })?;
+    edit(root, README, |t| crate::notes::update_readme(t, v))?;
     // Reescreve no Cargo.lock só as versões dos pacotes deste repositório.
     let s = Command::new(env!("CARGO"))
         .args(["update", "--workspace", "--offline", "--quiet"])
@@ -140,6 +143,12 @@ pub fn check(root: &Path) -> Result<()> {
         .filter(|(_, ok)| !ok)
         .map(|(f, _)| *f)
         .collect();
+    let readme = read(README)?;
+    if crate::notes::update_readme(&readme, &v)? != readme {
+        bail!(
+            "os botões de download do {README} não são os da versão {v} (rode `cargo xtask set-version {v}`)"
+        );
+    }
     if !wrong.is_empty() {
         bail!("versão diferente de {v} em: {} (rode `cargo xtask set-version {v}`)", wrong.join(", "));
     }
@@ -147,12 +156,16 @@ pub fn check(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A tag pode ser publicada a partir deste código?
 pub fn verify_tag(root: &Path, tag: &str) -> Result<()> {
     let v = rustclipper_updater::parse_tag(tag)
         .with_context(|| format!("{tag:?} não é uma tag de versão (esperado vMAJOR.MINOR.PATCH)"))?;
     let current = current(root)?;
     if v != current {
-        bail!("a tag {tag} não corresponde à versão {current} do Cargo.toml");
+        bail!(
+            "a tag {tag} aponta para um código que ainda diz ser a versão {current}, então os instaladores \
+             sairiam com o número errado. Crie versões por Actions > Nova versão, que muda o número antes da tag"
+        );
     }
     let stable_or_beta = rustclipper_updater::accepts(rustclipper_updater::Channel::Beta, &v);
     if !stable_or_beta {
@@ -161,6 +174,13 @@ pub fn verify_tag(root: &Path, tag: &str) -> Result<()> {
     check(root)?;
     crate::notes::section(&std::fs::read_to_string(root.join("CHANGELOG.md"))?, &v.to_string())
         .with_context(|| format!("CHANGELOG.md não tem a seção {v}"))?;
+    match History::local(root) {
+        Ok(h) => {
+            let text = crate::git(root, &["tag", "--list", "--format=%(contents)", tag]).unwrap_or_default();
+            h.check(&v, Some(tag), text.contains(OLD_LINE))?;
+        }
+        Err(e) => eprintln!("aviso: as outras versões não foram conferidas: {e}"),
+    }
     println!("tag {tag} válida");
     Ok(())
 }
@@ -183,7 +203,7 @@ mod tests {
     fn this_repository_is_consistent() {
         check(&crate::root()).unwrap();
         assert!(verify_tag(&crate::root(), "v99.0.0").is_err());
-        assert!(verify_tag(&crate::root(), "0.1.0").is_err());
+        assert!(verify_tag(&crate::root(), "ultima").is_err());
     }
 
     #[test]

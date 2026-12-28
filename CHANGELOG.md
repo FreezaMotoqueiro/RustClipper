@@ -10,6 +10,9 @@
 - `rustclipper update` na linha de comando.
 - AppImage, com o GStreamer incluído.
 - Página Sobre com versão, commit e tipo de instalação.
+- Instalador do Windows em português e inglês, com escolha de atalhos e de início com o Windows,
+  e opções de reparar ou desinstalar quando o programa já existe.
+- O AppImage pode entrar no menu de aplicativos, sem senha de administrador.
 
 ### Correções
 
@@ -30,10 +33,17 @@
 - Uma atualização espera gravações, salvamentos e exportações, e religa o replay.
 - Nomes de todos os pacotes padronizados com a versão.
 - O instalador do Windows remove as bibliotecas da versão anterior.
+- O desinstalador do Windows apaga só os arquivos do programa.
 
 ### Instalação
 
-- Quem usa a 0.1.0 precisa instalar esta versão à mão. As próximas chegam pela interface.
+- Primeira versão com instaladores prontos. Quem compilou uma anterior precisa instalar esta
+  à mão. As próximas chegam pela interface.
+
+## 0.2.0 (2026-12-28)
+
+Publicada só como página, com o código-fonte e sem instaladores. As mudanças dela saem na
+0.2.1, a primeira com arquivos para baixar.
 
 ## 0.1.0 (2026-12-27)
 

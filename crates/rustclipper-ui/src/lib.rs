@@ -241,6 +241,8 @@ fn banner(ui: &mut Ui, core: &mut Core) {
         }
     }
     update_notice(ui, core);
+    #[cfg(target_os = "linux")]
+    menu_offer(ui, core);
     if core.status.phase == Phase::AwaitingPermission && core.settings.first_run_done {
         show(ui, theme::WARNING, tr("banner.permission"), "");
     }
@@ -256,14 +258,23 @@ fn banner(ui: &mut Ui, core: &mut Core) {
     }
 }
 
-/// Aviso discreto de versão nova. Some ao ser adiado ou ignorado.
-fn update_notice(ui: &mut Ui, core: &mut Core) {
-    let v = &core.status.updates;
-    let Some(o) = v.offer.as_ref().filter(|_| v.announce) else { return };
-    if core.page == Page::Updates || !core.settings.first_run_done || !core.settings.updates.notify {
+/// Pergunta, uma vez, se o AppImage deve entrar no menu de aplicativos.
+#[cfg(target_os = "linux")]
+fn menu_offer(ui: &mut Ui, core: &mut Core) {
+    if !core.settings.first_run_done || core.settings.interface.menu_offered || !core.offer_menu {
         return;
     }
-    let text = tr_with("update.new_text", &[("version", &o.version)]);
+    notice(ui, tr("menu.offer"), |ui| {
+        if ui.button(tr("menu.no")).clicked() {
+            core.settings.interface.menu_offered = true;
+        }
+        if theme::primary(ui, tr("menu.add")).clicked() {
+            core.add_to_menu();
+        }
+    });
+}
+
+fn notice(ui: &mut Ui, text: &str, buttons: impl FnOnce(&mut Ui)) {
     Frame::new()
         .fill(theme::CARD)
         .stroke(Stroke::new(1.0, theme::BORDER))
@@ -273,15 +284,26 @@ fn update_notice(ui: &mut Ui, core: &mut Core) {
             ui.horizontal(|ui| {
                 theme::dot(ui, theme::ACCENT);
                 ui.label(text);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(tr("update.later")).clicked() {
-                        core.backend.send(Command::Update(Request::Later));
-                    }
-                    if theme::primary(ui, tr("update.see")).clicked() {
-                        core.page = Page::Updates;
-                    }
-                });
+                ui.with_layout(Layout::right_to_left(Align::Center), buttons);
             });
         });
     ui.add_space(6.0);
+}
+
+/// Aviso discreto de versão nova. Some ao ser adiado ou ignorado.
+fn update_notice(ui: &mut Ui, core: &mut Core) {
+    let v = &core.status.updates;
+    let Some(o) = v.offer.as_ref().filter(|_| v.announce) else { return };
+    if core.page == Page::Updates || !core.settings.first_run_done || !core.settings.updates.notify {
+        return;
+    }
+    let text = tr_with("update.new_text", &[("version", &o.version)]);
+    notice(ui, &text, |ui| {
+        if ui.button(tr("update.later")).clicked() {
+            core.backend.send(Command::Update(Request::Later));
+        }
+        if theme::primary(ui, tr("update.see")).clicked() {
+            core.page = Page::Updates;
+        }
+    });
 }

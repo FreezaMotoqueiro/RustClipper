@@ -54,12 +54,18 @@ elif m := re.fullmatch(r"releases/(\d+)/assets", path):
     r = release(m[1])
     if method == "POST":
         name = query.removeprefix("name=")
-        if name == os.environ.get("FAKE_GH_FAIL"):
+        once = root / "once"
+        if name == os.environ.get("FAKE_GH_FAIL") or (name == os.environ.get("FAKE_GH_FAIL_ONCE") and not once.exists()):
+            # Como no GitHub, o envio interrompido deixa um arquivo pela metade.
+            once.touch()
+            r["assets"].append({"id": new_id(), "name": name, "size": 1, "state": "starter"})
             state_file.write_text(json.dumps(state))
             sys.exit("falha simulada no envio")
+        if any(a["name"] == name for a in r["assets"]):
+            sys.exit(f"{name} already_exists")
         if name == os.environ.get("FAKE_GH_CORRUPT"):
             data = b"X" + data[1:]
-        out = {"id": new_id(), "name": name, "size": len(data)}
+        out = {"id": new_id(), "name": name, "size": len(data), "state": "uploaded", "uploader": {"login": "github-actions[bot]"}}
         (root / str(out["id"])).write_bytes(data)
         r["assets"].append(out)
     else:
@@ -70,9 +76,10 @@ elif m := re.fullmatch(r"releases/assets/(\d+)", path):
             r["assets"] = [a for a in r["assets"] if a["id"] != int(m[1])]
     else:
         sys.stdout.buffer.write((root / m[1]).read_bytes())
-elif (m := re.fullmatch(r"releases/(\d+)", path)) and method == "PATCH":
+elif m := re.fullmatch(r"releases/(\d+)", path):
     out = release(m[1])
-    out.update(json.loads(data))
+    if method == "PATCH":
+        out.update(json.loads(data))
 else:
     sys.exit(f"chamada inesperada: {method} {path}")
 state_file.write_text(json.dumps(state))

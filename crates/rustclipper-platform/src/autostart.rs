@@ -2,10 +2,9 @@
 
 use anyhow::Result;
 
-/// Comando que abre só o mecanismo de captura, sem a janela.
+/// Regras de aspas da especificação Desktop Entry.
 #[cfg(target_os = "linux")]
-fn desktop_entry(exe: &str, minimized: bool) -> String {
-    // Regras de aspas da especificação Desktop Entry.
+pub(crate) fn quote(exe: &str) -> String {
     let mut quoted = String::new();
     for c in exe.chars() {
         if matches!(c, '"' | '`' | '$' | '\\') {
@@ -16,6 +15,13 @@ fn desktop_entry(exe: &str, minimized: bool) -> String {
         }
         quoted.push(c);
     }
+    quoted
+}
+
+/// Comando que abre só o mecanismo de captura, sem a janela.
+#[cfg(target_os = "linux")]
+fn desktop_entry(exe: &str, minimized: bool) -> String {
+    let quoted = quote(exe);
     let arg = if minimized { " daemon --autostart" } else { " open" };
     format!(
         "[Desktop Entry]\nType=Application\nName=RustClipper\nExec=\"{quoted}\"{arg}\n\
@@ -45,11 +51,28 @@ pub fn set(enabled: bool, minimized: bool) -> Result<()> {
         };
     }
     // Um AppImage muda de caminho a cada execução; `APPIMAGE` é o arquivo real.
-    let exe = rustclipper_core::process::launcher()?.to_string_lossy().into_owned();
+    write(&rustclipper_core::process::launcher()?, minimized)
+}
+
+/// O programa mudou de lugar: corrige o início automático, se estiver ligado.
+#[cfg(target_os = "linux")]
+pub(crate) fn moved(exe: &std::path::Path) -> Result<()> {
+    match std::fs::read_to_string(path()?) {
+        Ok(old) => write(exe, old.contains(" daemon --autostart\n")),
+        Err(_) => Ok(()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn write(exe: &std::path::Path, minimized: bool) -> Result<()> {
+    let path = path()?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    rustclipper_core::settings::write_atomic(&path, desktop_entry(&exe, minimized).as_bytes())
+    rustclipper_core::settings::write_atomic(
+        &path,
+        desktop_entry(&exe.to_string_lossy(), minimized).as_bytes(),
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -71,6 +94,22 @@ pub fn set(enabled: bool, minimized: bool) -> Result<()> {
         key.delete_value("RustClipper")?;
     }
     Ok(())
+}
+
+/// O que foi marcado no instalador do Windows, se esta cópia veio dele.
+pub fn installer_choice() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        let dir: String = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+            .open_subkey(r"Software\RustClipper")
+            .and_then(|k| k.get_value("InstallDir"))
+            .ok()?;
+        let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+        let dir = std::fs::canonicalize(dir).ok()?;
+        exe.starts_with(dir).then(is_enabled)
+    }
+    #[cfg(not(windows))]
+    None
 }
 
 #[cfg(windows)]

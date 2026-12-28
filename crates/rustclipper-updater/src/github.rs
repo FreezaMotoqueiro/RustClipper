@@ -116,7 +116,7 @@ mod tests {
             r("v2.0.0-beta.2", true, false),
             r("v2.0.0-beta.10", true, false),
             r("v9.0.0-nightly.1", true, false),
-            r("9.0.0", false, false),
+            r("0.2.0", false, false),
             r("ultima", false, false),
         ];
         let tag = |c| newest(&list, c).unwrap().1.tag.clone();

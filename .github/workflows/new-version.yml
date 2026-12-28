@@ -1,17 +1,23 @@
-# Botão para lançar uma versão sem usar o terminal: muda os números, cria o
-# commit e a tag na main e inicia a publicação. Faz o mesmo que
+# Botão para lançar uma versão sem usar o terminal: confere a chave, muda os
+# números, cria o commit e a tag na main e inicia a publicação. Faz o mesmo que
 # `cargo xtask release NÍVEL --publish` (docs/RELEASE.md).
 name: Nova versão
 on:
   workflow_dispatch:
     inputs:
       level:
-        description: Correção (patch), novidade (minor) ou mudança incompatível (major)
+        description: Tipo de versão
         type: choice
-        options: [patch, minor, major]
-        default: patch
+        options:
+          - patch (correção)
+          - minor (novidade)
+          - major (mudança incompatível)
+          - beta (versão de testes)
+          - rc (candidata a final)
+          - personalizada (preencha o número abaixo)
+        default: patch (correção)
       version:
-        description: Opcional. Número exato, como 1.3.0-beta.1
+        description: Só para a personalizada. Número exato, como 1.3.0
         type: string
 concurrency:
   group: new-version
@@ -21,13 +27,26 @@ permissions: {}
 jobs:
   tag:
     name: Criar a versão
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Para conferir a chave antes de criar uma tag que não poderia ser publicada.
+    environment: release
     permissions:
       contents: write
       actions: write
+    env:
+      CARGO_MANIFEST_DIR: ${{ github.workspace }}/xtask
     steps:
+      - name: Conferir as opções
+        env:
+          LEVEL: ${{ inputs.level }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then echo "::error::escolha a branch main"; exit 1; fi
+          case $LEVEL in
+          personalizada*) [ -n "$VERSION" ] || { echo "::error::preencha o número da versão"; exit 1; } ;;
+          *) [ -z "$VERSION" ] || { echo "::error::para usar $VERSION, escolha personalizada"; exit 1; } ;;
+          esac
       - name: Baixar a main
         env:
           TOKEN: ${{ github.token }}
@@ -37,23 +56,36 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           git -c "http.extraheader=Authorization: Basic $auth" fetch -q --tags origin main
           git reset -q --hard origin/main
-      # Compila antes de o git ter permissão de escrita.
+      # Compila antes de o git ter permissão de escrita e de a chave existir.
       - run: cargo build --locked -p xtask
+      - name: Conferir a chave de assinatura
+        run: target/debug/xtask keys check
+        env:
+          RUSTCLIPPER_UPDATE_SIGNING_KEY: ${{ secrets.RUSTCLIPPER_UPDATE_SIGNING_KEY }}
+          RUSTCLIPPER_UPDATE_SIGNING_PASSWORD: ${{ secrets.RUSTCLIPPER_UPDATE_SIGNING_PASSWORD }}
+      - name: Conferir a assinatura do Windows
+        run: packaging/windows/sign-release.sh --check
+        env:
+          WINDOWS_SIGNING_MODE: ${{ vars.WINDOWS_SIGNING_MODE }}
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
       - name: Criar commit e tag e iniciar a publicação
         env:
           GH_TOKEN: ${{ github.token }}
           LEVEL: ${{ inputs.level }}
           VERSION: ${{ inputs.version }}
-          CARGO_MANIFEST_DIR: ${{ github.workspace }}/xtask
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           git config http.extraheader "Authorization: Basic $auth"
-          if [ -n "$VERSION" ]; then set -- --version "$VERSION"; else set -- "$LEVEL"; fi
+          if [ -n "$VERSION" ]; then set -- --version "$VERSION"; else set -- "${LEVEL%% *}"; fi
           target/debug/xtask release "$@" --publish --yes --skip-checks
           git config --unset http.extraheader
           # Uma tag enviada por um workflow não inicia outro sozinha.
           tag=v$(target/debug/xtask version)
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" -f ref=main -f "inputs[tag]=$tag"
-          echo "Publicação de $tag iniciada." >>"$GITHUB_STEP_SUMMARY"
+          {
+              echo "Publicação de $tag iniciada. Ela testa e empacota em cada sistema, então demora."
+              echo "Acompanhe em [Publicação]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/release.yml)."
+          } >>"$GITHUB_STEP_SUMMARY"

@@ -6,6 +6,8 @@ pub mod autostart;
 pub mod games;
 pub mod hotkeys;
 pub mod icon;
+#[cfg(target_os = "linux")]
+pub mod menu;
 pub mod monitors;
 pub mod network;
 pub mod notify;

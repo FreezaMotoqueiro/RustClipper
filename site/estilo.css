@@ -1,0 +1,20 @@
+:root { color-scheme: dark; --fundo: #0a0a0a; --cartao: #171717; --borda: #2e2e2e; --texto: #f2f2f2; --apoio: #a3a3a3; --destaque: #c24b4b; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 46rem; padding: 2.5rem 1.25rem; background: var(--fundo); color: var(--texto); font: 1rem/1.6 Inter, "Segoe UI", "Noto Sans", system-ui, sans-serif; }
+header { display: flex; gap: 1rem; align-items: center; margin-bottom: 2.5rem; }
+h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; }
+header p { margin: .25rem 0 0; color: var(--apoio); }
+h2 { margin: 0 0 .75rem; font-size: 1.25rem; }
+h3 { margin: 1.5rem 0 .5rem; font-size: 1rem; }
+section { margin-bottom: 2.5rem; }
+a { color: #e58a8a; text-underline-offset: .2em; }
+ul, ol { margin: 0; padding-left: 1.25rem; }
+#versao { color: var(--apoio); }
+#principais { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; }
+.botao { display: block; padding: .8rem 1rem; border: 1px solid var(--borda); border-radius: .6rem; background: var(--cartao); color: var(--texto); font-weight: 600; text-decoration: none; }
+.botao:hover { border-color: var(--destaque); }
+.botao.sugerido { background: var(--destaque); border-color: var(--destaque); color: #fff; }
+.botao small { display: block; font-weight: 400; color: var(--apoio); }
+.botao.sugerido small { color: #fff; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+footer { display: flex; gap: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--borda); }
