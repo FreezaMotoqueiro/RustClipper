@@ -7,6 +7,7 @@ use anyhow::Result;
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use rustclipper_core::packet::{Packet, StreamEvent, StreamInfo, TrackKind};
 use rustclipper_core::settings::Container;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::Relaxed};
@@ -32,6 +33,10 @@ pub enum RecorderEvent {
 /// O keyframe pedido no instante do comando sai do próximo frame que entra no
 /// codificador, capturado pouco antes do comando.
 const KEYFRAME_SLACK: i64 = 150_000_000;
+
+/// Quanto áudio guardar enquanto não há vídeo sendo gravado: precisa cobrir o
+/// atraso do codificador de vídeo.
+const AUDIO_AHEAD: i64 = 3_000_000_000;
 
 enum Msg {
     Stream(StreamEvent),
@@ -73,6 +78,7 @@ impl Recorder {
             pause: None,
             skip: 0,
             audio_from: 0,
+            ahead: VecDeque::new(),
             events: etx,
             ns: written_ns.clone(),
             bytes: written_bytes.clone(),
@@ -145,6 +151,9 @@ struct Writer {
     skip: i64,
     /// Áudio capturado antes deste instante pertence ao intervalo pausado.
     audio_from: i64,
+    /// O áudio sai do codificador antes do vídeo do mesmo instante. Espera
+    /// aqui até o vídeo alcançá-lo, para começar e terminar junto com ele.
+    ahead: VecDeque<Packet>,
     events: Sender<RecorderEvent>,
     ns: Arc<AtomicI64>,
     bytes: Arc<AtomicU64>,
@@ -208,7 +217,38 @@ impl Writer {
     }
 
     fn packet(&mut self, p: Packet) -> Result<()> {
-        let key = p.kind == TrackKind::Video && p.keyframe;
+        if p.kind == TrackKind::Audio {
+            if self.out.is_none() || self.pause.is_some() {
+                let oldest = p.pts - AUDIO_AHEAD;
+                while self.ahead.front().is_some_and(|a| a.pts < oldest) {
+                    self.ahead.pop_front();
+                }
+            }
+            self.ahead.push_back(p);
+        } else {
+            self.video(p)?;
+        }
+        self.release_audio()
+    }
+
+    /// Grava o áudio que o vídeo já alcançou.
+    fn release_audio(&mut self) -> Result<()> {
+        let Some(o) = &self.out else { return Ok(()) };
+        let reached = o.zero + self.skip + o.end;
+        let (ready, ahead) = std::mem::take(&mut self.ahead).into_iter().partition(|a| a.pts < reached);
+        self.ahead = ahead;
+        let ready: VecDeque<Packet> = ready;
+        for p in ready {
+            // Pertence ao intervalo pausado ou é anterior ao começo.
+            if p.pts >= self.audio_from {
+                self.write(p)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn video(&mut self, p: Packet) -> Result<()> {
+        let key = p.keyframe;
         if let Some(pause) = &self.pause {
             let resumed = pause.until.is_some_and(|t| key && p.pts >= (t - KEYFRAME_SLACK).max(pause.from));
             if resumed {
@@ -235,16 +275,18 @@ impl Writer {
             self.audio_from = p.pts;
             self.out = Some(Output { writer, path, zero: p.pts, end: 0, bytes: 0 });
         }
+        self.write(p)
+    }
+
+    fn write(&mut self, mut p: Packet) -> Result<()> {
         let Some(o) = &mut self.out else { return Ok(()) };
         if let Some(e) = o.writer.error() {
             anyhow::bail!("{e}");
         }
         let shift = o.zero + self.skip;
-        let mut p = p;
         p.pts -= shift;
         p.dts -= shift;
-        // Áudio que pertence ao intervalo pausado ou é anterior ao começo.
-        if p.pts < 0 || (p.kind == TrackKind::Audio && p.pts + shift < self.audio_from) {
+        if p.pts < 0 {
             return Ok(());
         }
         if p.kind == TrackKind::Video {

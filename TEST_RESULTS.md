@@ -1,6 +1,6 @@
 # Resultados dos testes
 
-Data: 27/12/2026. Versão 0.1.0. Nada abaixo foi executado em uma placa de vídeo
+Data: 28/12/2026. Versão 0.1.0 e o que está em "Não lançado". Nada abaixo foi executado em uma placa de vídeo
 nem em um computador físico.
 
 ## Ambientes
@@ -16,8 +16,8 @@ nem em um computador físico.
 | Teste | Local |
 |---|---|
 | Formatação e clippy sem avisos | passou |
-| Unidade: core 24, plataforma 10, biblioteca 5, motor 4, mídia 4, interface 3, aplicativo 1 | 51 de 51 |
-| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 6 de 6 |
+| Unidade: atualizador 51, core 24, plataforma 10, publicação (`xtask`) 7, biblioteca 5, interface 5, motor 4, mídia 4, aplicativo 1 | 111 de 111 |
+| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 7 de 7 |
 
 ## Ponta a ponta no Linux
 
@@ -34,7 +34,72 @@ A interface foi conferida visualmente em X11 virtual: assistente, todas as pági
 galeria, player, editor, prévia de GIF e exportação precisa com recorte, cujo
 arquivo foi decodificado.
 
+O `e2e.sh` também passou com o AppImage, usando só as bibliotecas dele.
+
+## Atualização de ponta a ponta
+
+Da versão `1.0.0-test.1` para a `1.0.0-test.2`, com um servidor local no lugar do
+GitHub e uma chave descartável (`scripts/test-versions.sh`, `scripts/e2e-update.sh` e
+`scripts/e2e-update-windows.ps1`). Cada execução instala a primeira, muda
+preferências, grava, recusa um pacote e um manifesto adulterados, inicia outra
+gravação, pede a atualização, confere que ela espera, atualiza e confere versão,
+preferências, SHA-256 das gravações, integridade da biblioteca, replay religado, nova
+gravação e que a versão não é oferecida de novo.
+
+| Instalação | Onde | Resultado |
+|---|---|---|
+| AppImage | local | passou; uma terceira versão, que não abre, foi desfeita |
+| `.deb` | local, Ubuntu 24.04 | passou, inclusive com a autorização negada |
+| AppImage, `.deb` no Ubuntu e no Debian 13, `.rpm` no Fedora, Arch | CI | repetido a cada execução, tarefas "Arch Linux", "Versões de teste" e "Instalar, atualizar e remover" |
+| Instalador e portátil do Windows | CI | repetido a cada execução, tarefa "Windows (instalar, gravar e atualizar)" |
+
+Nos pacotes do sistema, a janela de senha foi substituída por um programa que
+responde sim ou não. A autenticação real do Polkit, no Plasma, não foi testada.
+
+A página Atualizações foi conferida na tela em português e inglês, em X11 virtual. Uma
+atualização completa foi feita só com os botões, com o replay salvo antes.
+
+### Matriz de cenários
+
+**E**: de ponta a ponta. **U**: teste automatizado do atualizador com um servidor HTTP
+local. **P**: pendente.
+
+| Cenários | Como |
+|---|---|
+| versão igual, menor e maior; 1.9.0 para 1.10.0; beta para estável; estável ignora beta; beta recebe | U; igual e menor também E |
+| sem versões publicadas; sem pacote para o sistema ou arquitetura; manifesto ausente ou inválido | U |
+| assinatura inválida; resumo incorreto | U e E |
+| download interrompido e retomado; sem internet; limite do GitHub; falta de espaço; pasta sem escrita | U |
+| instalação cancelada ou não autorizada | E no Linux |
+| portátil e instalador do Windows | E no CI |
+| AppImage e pacote do pacman no CachyOS | E no Ubuntu e no contêiner do Arch; **P** no CachyOS |
+| Flatpak | U para a detecção; **P** com um Flatpak real |
+| gravação ativa; replay ativo | U e E |
+| salvamento ou exportação em andamento | U |
+| programa minimizado ou só na bandeja | E sem janela aberta; **P** com a bandeja real |
+| encerramento durante o download | U para a retomada; **P** de ponta a ponta |
+| falha na instalação; falha na primeira abertura; volta à versão anterior | U; a volta também E no AppImage |
+| configurações, vídeos e SQLite preservados | E |
+| duas solicitações ao mesmo tempo; versão ignorada; oferecida de novo quando sai outra | U |
+| arquitetura errada; origem não autorizada | U |
+| autenticação do gerenciador negada | E |
+| versão nova do próprio auxiliar | E: cada atualização troca o auxiliar |
+| continuar depois de reiniciar o computador | U |
+
+### Publicação
+
+`scripts/test-publish.sh` publica em um GitHub simulado: publicação completa, versão já
+publicada intocada, envio interrompido e retomado, rascunho de outro commit recusado,
+arquivo corrompido no envio, correção de uma linha antiga e pacote faltando. O comando
+`cargo xtask release minor --publish` foi executado contra um repositório local. O
+workflow **Publicação** nunca foi executado no GitHub, porque depende da chave e de uma
+tag de verdade.
+
 ## Integração contínua
+
+O resultado atual fica em
+<https://github.com/FreezaMotoqueiro/RustClipper/actions/workflows/ci.yml>. A tabela
+abaixo é da 0.1.0.
 
 Execução do commit `93aa4d8`:
 
@@ -53,11 +118,12 @@ O teste no Windows encontrou uma falha real: o SVT-AV1 novo recusava a
 configuração usada e derrubava o processo de captura ao iniciar. A configuração
 foi corrigida e os testes de codificador passaram para um processo separado.
 
-Uma execução no Ubuntu falhou uma vez em
-`replay_and_recording_share_one_encoder`: o MP4 saiu 0,25 s mais longo que o MKV de
-origem, acima da tolerância de 0,1 s. Não se repetiu em 10 execuções locais, nove
-delas com três cópias em paralelo. A causa não foi encontrada; o teste agora mostra
-a duração de cada trilha se acontecer de novo.
+Duas execuções no Ubuntu falharam em `replay_and_recording_share_one_encoder`: o MP4
+saiu 0,25 s mais longo que o MKV de origem. A causa era o primeiro pacote de áudio com
+tempo de decodificação zero, que o MP4 contava duas vezes. A investigação achou uma
+falha maior: a conversão descartava cerca de 30% dos quadros de áudio (de 105 para 71 a
+77), porque o MKV arredonda os tempos para milissegundos. As duas foram corrigidas, e
+`late_or_missing_audio_keeps_the_duration` reproduz ambas.
 
 ## Medições
 

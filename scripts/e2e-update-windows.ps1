@@ -28,7 +28,8 @@ function Rc([string[]]$Arguments, [switch]$Try) {
         if ($Try) { return $null }
         throw "$Arguments terminou com $($p.ExitCode): $(Get-Content $err -Raw)"
     }
-    Get-Content $out -Raw
+    # Um arquivo vazio vira $null; aqui $null quer dizer que o comando falhou.
+    "$(Get-Content $out -Raw)"
 }
 function Status {
     if (-not (Test-Path $exe)) { return $null }
@@ -120,6 +121,10 @@ try {
         if ($r.DisplayVersion -ne '1.0.0-test.2') { throw "lista de programas: $($r.DisplayVersion)" }
     }
     if ($recorded) { $null = Rc @('recording', 'start'); Start-Sleep 3; $null = Rc @('recording', 'stop') }
+
+    if (Select-String -Quiet 'notificação não exibida' (Join-Path $env:RUSTCLIPPER_HOME 'state/logs/captura.log')) {
+        throw 'uma notificação falhou'
+    }
 
     Write-Host '== a mesma versão não é oferecida de novo'
     $null = Rc @('update', 'check'); $null = WaitFor 'atualizado' { param($s) $s.updates.phase -eq 'UpToDate' }

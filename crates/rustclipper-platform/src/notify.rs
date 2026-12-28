@@ -62,7 +62,9 @@ fn show_actions(
     use tauri_winrt_notification::Toast;
     let mut t = Toast::new(Toast::POWERSHELL_APP_ID).title(title).text1(body);
     for (id, label) in actions {
-        t = t.add_button(label, id);
+        // A biblioteca põe o texto do botão no XML sem escapar.
+        let label = label.replace('&', "&amp;").replace('<', "&lt;").replace('\'', "&apos;");
+        t = t.add_button(&label, id);
     }
     t.on_activated(move |a| {
         answer(a.as_deref().filter(|a| !a.is_empty()).unwrap_or("default"));

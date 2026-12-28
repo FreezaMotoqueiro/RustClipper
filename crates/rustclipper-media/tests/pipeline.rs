@@ -3,7 +3,7 @@
 #![cfg(feature = "synthetic-source")]
 
 use parking_lot::Mutex;
-use rustclipper_core::packet::{SECOND, StreamEvent};
+use rustclipper_core::packet::{Packet, SECOND, StreamEvent, TrackKind};
 use rustclipper_core::replay::{Policy, ReplayBuffer};
 use rustclipper_core::settings::*;
 use rustclipper_core::timeline::Range;
@@ -11,6 +11,7 @@ use rustclipper_media::audio::{AudioPlan, Input as AudioInput, SourceSpec};
 use rustclipper_media::capture::{Capture, CaptureEvent, CaptureSpec, Input, Source};
 use rustclipper_media::encoders::{self, Encoder};
 use rustclipper_media::export::{Cancel, Cancelled, Job, Mode, Transcode, remux, run};
+use rustclipper_media::mux::MuxWriter;
 use rustclipper_media::recorder::{Limits, Recorder, RecorderEvent};
 use rustclipper_media::{clock_now, gif, info, replay_save};
 use std::path::{Path, PathBuf};
@@ -195,6 +196,8 @@ fn replay_and_recording_share_one_encoder() {
     close(i.duration, expected as f64 / 1e9, 0.25);
     assert_eq!(i.audio.iter().map(|a| a.title.as_str()).collect::<Vec<_>>(), ["Mix", "system", "mic"]);
     ffmpeg_accepts(&done[0].0);
+    // Inclui o começo e a retomada depois da pausa.
+    audio_covers(&done[0].0, done[0].1);
 
     let mp4 = dir.path().join("final.mp4");
     let m = remux(&done[0].0, &mp4, Container::Mp4, &Cancel::default(), &|_| {}).unwrap();
@@ -421,5 +424,109 @@ fn b_frames_and_audio_offset_stay_in_sync() {
         let i = replay_save::save(&clip, c, &out).unwrap();
         close(i.duration, clip.duration() as f64 / 1e9, 0.15);
         ffmpeg_accepts(&out);
+    }
+}
+
+/// Pacotes AAC de 1024 amostras a 48 kHz esperados para a duração.
+fn audio_covers(path: &Path, duration: i64) {
+    let Some(n) = audio_packets(path) else { return };
+    let expected = (duration * 48_000 / 1024 / SECOND) as usize;
+    assert!(n.abs_diff(expected) <= 4, "{}: {n} pacotes de áudio, esperados {expected}", path.display());
+}
+
+fn capture_packets(ms: u64) -> (Arc<rustclipper_core::packet::StreamInfo>, Vec<Packet>) {
+    let seen = Arc::new(Mutex::new((None, vec![])));
+    let to = seen.clone();
+    let (cap, _rx) = Capture::start(
+        &spec(60),
+        Arc::new(move |ev: StreamEvent| match ev {
+            StreamEvent::Info(i) => to.lock().0 = Some(i),
+            StreamEvent::Packet(p) => to.lock().1.push(p),
+        }),
+    )
+    .unwrap();
+    sleep(ms);
+    drop(cap);
+    let (info, packets) = std::mem::take(&mut *seen.lock());
+    (info.unwrap(), packets)
+}
+
+/// Pacotes da primeira faixa de áudio, contados por uma ferramenta independente.
+fn audio_packets(path: &Path) -> Option<usize> {
+    let mut c = std::process::Command::new("ffprobe");
+    c.args(["-v", "error", "-count_packets", "-select_streams", "a:0"]);
+    c.args(["-show_entries", "stream=nb_read_packets", "-of", "csv=p=0"]);
+    String::from_utf8(c.arg(path).output().ok()?.stdout).ok()?.trim().trim_end_matches(',').parse().ok()
+}
+
+/// Com a máquina ocupada, o áudio pode começar depois do vídeo e ter falhas.
+/// O arquivo final não pode ficar mais longo por isso.
+#[test]
+fn late_or_missing_audio_keeps_the_duration() {
+    let dir = tempfile::tempdir().unwrap();
+    rustclipper_media::init().unwrap();
+    let (info, packets) = capture_packets(3500);
+    let video = |p: &&Packet| p.kind == TrackKind::Video;
+    let zero = packets.iter().filter(video).find(|p| p.keyframe).unwrap().pts;
+    let end = zero + 3 * SECOND;
+    for container in [Container::Mkv, Container::Mp4, Container::Mov] {
+        let out = dir.path().join(format!("{container:?}"));
+        let w = MuxWriter::new(&out, container, &info).unwrap();
+        let mut started = [false; 4];
+        for p in &packets {
+            let at = p.pts - zero;
+            let gap = (SECOND..SECOND * 3 / 2).contains(&at);
+            if at < 0 || p.end() > end || (p.kind == TrackKind::Audio && (at < 267_000_000 || gap)) {
+                continue;
+            }
+            let mut p = p.clone();
+            p.pts -= zero;
+            p.dts -= zero;
+            if p.kind == TrackKind::Audio && !std::mem::replace(&mut started[p.track], true) {
+                // Um leitor pode informar assim o primeiro pacote de áudio.
+                p.dts = 0;
+            }
+            w.write(&p).unwrap();
+        }
+        w.finish(&out).unwrap();
+        close(info::validate(&out).unwrap().duration, 3.0, 0.05);
+        ffmpeg_accepts(&out);
+    }
+    let mp4 = dir.path().join("final.mp4");
+    let m = remux(&dir.path().join("Mkv"), &mp4, Container::Mp4, &Cancel::default(), &|_| {}).unwrap();
+    close(m.duration, 3.0, 0.05);
+    // Nenhum quadro de áudio pode se perder na conversão.
+    if let (Some(a), Some(b)) = (audio_packets(&dir.path().join("Mkv")), audio_packets(&mp4)) {
+        assert!(a > 90 && a.abs_diff(b) <= 1, "{a} pacotes de áudio no MKV e {b} no MP4");
+    }
+}
+
+/// O áudio sai do codificador antes do vídeo do mesmo instante. Cada parte da
+/// gravação deve ter som do primeiro ao último quadro, sem sobra.
+#[test]
+fn audio_ahead_of_video_is_not_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    rustclipper_media::init().unwrap();
+    let (info, mut packets) = capture_packets(4000);
+    packets.sort_by_key(|p| p.pts + if p.kind == TrackKind::Video { 400_000_000 } else { 0 });
+    // Atraso real da primeira faixa de áudio ao abrir a captura; não é perda.
+    let first = |kind| packets.iter().filter(|p| p.kind == kind).map(|p| p.pts).min().unwrap();
+    println!(
+        "áudio começa {} ms depois do vídeo",
+        (first(TrackKind::Audio) - first(TrackKind::Video)) / 1_000_000
+    );
+    let start = first(TrackKind::Audio).max(first(TrackKind::Video)) + SECOND / 2;
+    let limits = Limits { split_ns: SECOND, ..Default::default() };
+    let (rec, events) = Recorder::start(start, limits, parts(dir.path())).unwrap();
+    rec.push(&StreamEvent::Info(info));
+    for p in packets {
+        rec.push(&StreamEvent::Packet(p));
+    }
+    rec.stop();
+    let done = wait_done(&events);
+    assert!(done.len() >= 2, "{} partes", done.len());
+    for (path, duration) in &done {
+        audio_covers(path, *duration);
+        close(info::validate(path).unwrap().duration, *duration as f64 / 1e9, 0.05);
     }
 }

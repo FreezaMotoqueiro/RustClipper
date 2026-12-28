@@ -84,7 +84,10 @@ impl MuxWriter {
         {
             let b = buf.make_mut();
             b.set_pts(gst::ClockTime::from_nseconds((p.pts + offset).max(0) as u64));
-            b.set_dts(gst::ClockTime::from_nseconds((p.dts + offset).max(0) as u64));
+            // Áudio não é reordenado. Um DTS menor que o PTS no primeiro pacote
+            // faria o MP4 contar duas vezes o atraso inicial da faixa.
+            let dts = if p.kind == TrackKind::Audio { p.pts } else { p.dts };
+            b.set_dts(gst::ClockTime::from_nseconds((dts + offset).max(0) as u64));
             b.set_duration(gst::ClockTime::from_nseconds(p.duration.max(0) as u64));
             if !p.keyframe {
                 b.set_flags(gst::BufferFlags::DELTA_UNIT);
