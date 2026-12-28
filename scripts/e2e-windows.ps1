@@ -29,7 +29,8 @@ Write-Host "== lista de programas: $($r.DisplayName) $($r.DisplayVersion), $($r.
 if (-not $r.Publisher -or -not $r.DisplayIcon -or -not $r.UninstallString) { throw 'lista de programas incompleta' }
 if ($r.EstimatedSize -lt 50000) { throw 'tamanho estimado' }
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($menu)
-if ($shortcut.TargetPath -ne $exe) { throw "atalho do menu Iniciar: $($shortcut.TargetPath)" }
+# O Windows devolve o caminho longo, e TEMP pode ser o curto (RUNNER~1).
+if ($shortcut.TargetPath -notlike '*\RustClipperTeste\RustClipper.exe') { throw "atalho do menu Iniciar: $($shortcut.TargetPath)" }
 if (Test-Path $desktop) { throw 'criou o atalho da área de trabalho sem perguntar' }
 if (Startup) { throw 'ligou a inicialização automática sem perguntar' }
 Need (Run '--version') 'versão'
@@ -92,6 +93,7 @@ try {
 Write-Host '== instalar por cima mantém as escolhas'
 Remove-Item $menu
 New-Item -ItemType File $desktop | Out-Null
+if (-not (Test-Path $run)) { New-Item $run | Out-Null }
 Set-ItemProperty $run RustClipper 'escolha do usuário'
 Set-Content (Join-Path $dir 'arquivo do usuário.txt') 'meu'
 Start-Process (Resolve-Path $Setup) "/S /D=$dir" -Wait

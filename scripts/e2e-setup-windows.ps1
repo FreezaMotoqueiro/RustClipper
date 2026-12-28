@@ -37,7 +37,7 @@ function Shot([string]$Name) {
 }
 # Janela de instalador aberta agora: o desinstalador é outro processo.
 function Window {
-    $ui::RootElement.FindAll('Children', (& $New $ui::ClassNameProperty '#32770')) |
+    $ui::RootElement.FindAll('Children', (& $New ($ui::ClassNameProperty) '#32770')) |
         Where-Object { $_.Current.Name -match 'RustClipper' } | Select-Object -First 1
 }
 function Find([string]$Pattern) {
