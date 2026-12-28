@@ -9,7 +9,7 @@
 - Redução de ruído por IA no microfone. Há filtros comuns.
 - Uso de GPU e memória de vídeo por processo na página Desempenho.
 - Tratamento próprio para bloqueio de tela e suspensão.
-- Atualização automática, AppImage e Flatpak.
+- Flatpak e atualizações parciais: cada versão é baixada inteira.
 
 ## Impostas pelo sistema
 

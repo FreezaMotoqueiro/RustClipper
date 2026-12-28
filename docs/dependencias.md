@@ -7,9 +7,9 @@ O código do RustClipper é distribuído sob a licença MIT.
 | Componente | Licença | Uso |
 |---|---|---|
 | GStreamer e plugins base, good e bad | LGPL-2.1 ou posterior | captura, codificação, reprodução |
-| FFmpeg (libavcodec, pelo gst-libav) | LGPL-2.1 ou posterior nas DLLs do pacote do Windows; varia por distribuição no Linux | codecs adicionais |
-| x264 e x265 (gst-plugins-ugly/bad) | GPL-2.0 ou posterior | opcionais no Linux; não acompanham o pacote do Windows |
-| OpenH264 | BSD-2-Clause | H.264 pela CPU no Windows |
+| FFmpeg (libavcodec, pelo gst-libav) | LGPL-2.1 ou posterior nas DLLs do pacote do Windows e no AppImage; varia por distribuição no Linux | codecs adicionais |
+| x264 e x265 (gst-plugins-ugly/bad) | GPL-2.0 ou posterior | opcionais no Linux; não acompanham o pacote do Windows nem o AppImage |
+| OpenH264 | BSD-2-Clause | H.264 pela CPU no Windows e no AppImage |
 | SVT-AV1, libvpx, dav1d, Opus, FLAC | BSD | AV1, VP9 e áudio |
 | PipeWire e WirePlumber | MIT | captura no Wayland |
 | SQLite (compilado junto) | domínio público | biblioteca de mídia |
@@ -20,6 +20,11 @@ As DLLs do GStreamer no pacote do Windows vêm sem alteração do pacote oficial
 1.28.10 publicado pelo projeto no PyPI. O código-fonte correspondente está em
 <https://gstreamer.freedesktop.org/src/>. Por serem bibliotecas dinâmicas em
 arquivos separados, podem ser substituídas por outra compilação compatível.
+
+O AppImage leva os plugins do GStreamer do Ubuntu 24.04, sem alteração, e um FFmpeg
+6.1.2 compilado por `packaging/appimage/build.sh` sem componentes GPL. As licenças de
+cada biblioteca ficam em `usr/share/licenses`, dentro dele, e o código-fonte em
+<https://launchpad.net/ubuntu/+source> e <https://github.com/FFmpeg/FFmpeg/tree/n6.1.2>.
 
 H.264, HEVC e AAC podem estar sujeitos a patentes em alguns países. AV1, VP9 e
 Opus são alternativas livres de royalties.
@@ -71,12 +76,17 @@ plataformas e é gerada por `scripts/licenses.py`.
 | atspi-common | 0.13.0 | Apache-2.0 OR MIT |  |
 | atspi-proxies | 0.13.0 | Apache-2.0 OR MIT |  |
 | autocfg | 1.5.2 | Apache-2.0 OR MIT |  |
+| aws-lc-rs | 1.20.0 | ISC AND (Apache-2.0 OR ISC) |  |
+| aws-lc-sys | 0.48.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) |  |
+| base64 | 0.23.1 | MIT OR Apache-2.0 |  |
 | bit-set | 0.10.0 | Apache-2.0 OR MIT |  |
 | bit-set | 0.11.1 | Apache-2.0 OR MIT |  |
 | bit-vec | 0.10.2 | Apache-2.0 OR MIT |  |
 | bit-vec | 0.9.1 | Apache-2.0 OR MIT |  |
 | bitflags | 1.3.2 | MIT/Apache-2.0 |  |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |  |
+| block-buffer | 0.10.4 | MIT OR Apache-2.0 |  |
+| block-buffer | 0.12.3 | MIT OR Apache-2.0 |  |
 | block2 | 0.5.1 | MIT |  |
 | block2 | 0.6.2 | MIT |  |
 | blocking | 1.7.0 | Apache-2.0 OR MIT |  |
@@ -97,29 +107,41 @@ plataformas e é gerada por `scripts/licenses.py`.
 | cgl | 0.3.2 | MIT / Apache-2.0 |  |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |  |
 | chrono | 0.4.46 | MIT OR Apache-2.0 | ✔ |
+| cipher | 0.5.3 | MIT OR Apache-2.0 |  |
 | clap | 4.6.10 | MIT OR Apache-2.0 | ✔ |
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 |  |
 | clap_derive | 4.6.9 | MIT OR Apache-2.0 |  |
 | clap_lex | 1.1.2 | MIT OR Apache-2.0 |  |
 | clipboard-win | 5.5.1 | BSL-1.0 |  |
+| cmake | 0.1.58 | MIT OR Apache-2.0 |  |
+| cmov | 0.5.4 | Apache-2.0 OR MIT |  |
 | codespan-reporting | 0.13.1 | Apache-2.0 |  |
 | color | 0.3.3 | Apache-2.0 OR MIT |  |
 | color_quant | 1.1.0 | MIT | ✔ |
 | colorchoice | 1.0.6 | MIT OR Apache-2.0 |  |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |  |
+| constant_time_eq | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 |  |
+| core-foundation | 0.10.1 | MIT OR Apache-2.0 |  |
 | core-foundation | 0.9.4 | MIT OR Apache-2.0 |  |
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |  |
 | core-graphics | 0.23.2 | MIT OR Apache-2.0 |  |
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 |  |
 | core_detect | 1.0.0 | MIT/Apache-2.0 |  |
+| cpufeatures | 0.2.17 | MIT OR Apache-2.0 |  |
 | cpufeatures | 0.3.2 | MIT OR Apache-2.0 |  |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |  |
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 | ✔ |
 | crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 |  |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |  |
 | crunchy | 0.2.4 | MIT |  |
+| crypto-common | 0.1.7 | MIT OR Apache-2.0 |  |
+| crypto-common | 0.2.2 | MIT OR Apache-2.0 |  |
+| ct-codecs | 1.1.8 | MIT |  |
+| ctutils | 0.4.9 | Apache-2.0 OR MIT |  |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib |  |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |  |
+| digest | 0.10.7 | MIT OR Apache-2.0 |  |
+| digest | 0.11.3 | MIT OR Apache-2.0 |  |
 | directories | 6.0.0 | MIT OR Apache-2.0 | ✔ |
 | dirs-sys | 0.5.0 | MIT OR Apache-2.0 |  |
 | dispatch | 0.2.0 | MIT |  |
@@ -129,6 +151,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | document-features | 0.2.12 | MIT OR Apache-2.0 |  |
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 |  |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |  |
+| dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |  |
 | ecolor | 0.38.1 | MIT OR Apache-2.0 |  |
 | eframe | 0.38.1 | MIT OR Apache-2.0 | ✔ |
 | egui | 0.38.1 | MIT OR Apache-2.0 |  |
@@ -150,7 +173,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT |  |
 | fallible-iterator | 0.3.0 | MIT/Apache-2.0 |  |
 | fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 |  |
-| fastrand | 2.5.0 | Apache-2.0 OR MIT |  |
+| fastrand | 2.5.0 | Apache-2.0 OR MIT | ✔ |
 | fax | 0.2.7 | MIT |  |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |  |
 | fearless_simd | 1.4.0 | Apache-2.0 OR MIT |  |
@@ -175,7 +198,9 @@ plataformas e é gerada por `scripts/licenses.py`.
 | futures-sink | 0.3.34 | MIT OR Apache-2.0 |  |
 | futures-task | 0.3.34 | MIT OR Apache-2.0 |  |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | ✔ |
+| generic-array | 0.14.7 | MIT |  |
 | gethostname | 1.1.0 | Apache-2.0 |  |
+| getrandom | 0.2.17 | MIT OR Apache-2.0 |  |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |  |
 | gif | 0.14.2 | MIT OR Apache-2.0 | ✔ |
 | gio-sys | 0.22.11 | MIT |  |
@@ -195,7 +220,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | gstreamer | 0.25.4 | MIT OR Apache-2.0 | ✔ |
 | gstreamer-app | 0.25.2 | MIT OR Apache-2.0 | ✔ |
 | gstreamer-app-sys | 0.25.4 | MIT |  |
-| gstreamer-audio | 0.25.4 | MIT OR Apache-2.0 | ✔ |
+| gstreamer-audio | 0.25.4 | MIT OR Apache-2.0 |  |
 | gstreamer-audio-sys | 0.25.4 | MIT |  |
 | gstreamer-base | 0.25.4 | MIT OR Apache-2.0 |  |
 | gstreamer-base-sys | 0.25.4 | MIT |  |
@@ -213,12 +238,17 @@ plataformas e é gerada por `scripts/licenses.py`.
 | heck | 0.5.0 | MIT OR Apache-2.0 |  |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |  |
 | hex | 0.4.3 | MIT OR Apache-2.0 |  |
+| hmac | 0.13.0 | MIT OR Apache-2.0 |  |
+| http | 1.6.0 | MIT OR Apache-2.0 |  |
+| httparse | 1.10.1 | MIT OR Apache-2.0 |  |
+| hybrid-array | 0.4.16 | MIT OR Apache-2.0 |  |
 | iana-time-zone | 0.1.65 | MIT OR Apache-2.0 |  |
 | iana-time-zone-haiku | 0.1.2 | MIT OR Apache-2.0 |  |
 | ico | 0.5.0 | MIT |  |
 | image | 0.25.10 | MIT OR Apache-2.0 | ✔ |
 | image-webp | 0.2.5 | MIT OR Apache-2.0 |  |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT |  |
+| inout | 0.2.6 | MIT OR Apache-2.0 |  |
 | interprocess | 2.4.11 | 0BSD OR Apache-2.0 | ✔ |
 | is-docker | 0.2.0 | MIT |  |
 | is-wsl | 0.4.0 | MIT |  |
@@ -257,6 +287,8 @@ plataformas e é gerada por `scripts/licenses.py`.
 | memchr | 2.8.4 | Unlicense OR MIT |  |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 |  |
 | memoffset | 0.9.1 | MIT |  |
+| minisign | 0.11.0 | MIT | ✔ |
+| minisign-verify | 0.3.2 | MIT | ✔ |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 |  |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |  |
 | mio | 1.2.6 | MIT |  |
@@ -268,6 +300,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | ndk | 0.9.0 | MIT OR Apache-2.0 |  |
 | ndk-context | 0.1.1 | MIT OR Apache-2.0 |  |
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |  |
+| nix | 0.32.0 | MIT |  |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |  |
 | nom | 8.0.0 | MIT |  |
 | notify-rust | 4.19.1 | MIT OR Apache-2.0 | ✔ |
@@ -307,6 +340,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |  |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 |  |
 | open | 5.4.5 | MIT | ✔ |
+| openssl-probe | 0.2.2 | MIT OR Apache-2.0 |  |
 | option-ext | 0.2.0 | MPL-2.0 |  |
 | option-operations | 0.6.1 | MIT/Apache-2.0 |  |
 | orbclient | 0.3.55 | MIT |  |
@@ -316,6 +350,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 | ✔ |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |  |
 | pastey | 0.2.4 | MIT OR Apache-2.0 |  |
+| pbkdf2 | 0.13.0 | MIT OR Apache-2.0 |  |
 | peniko | 0.6.1 | Apache-2.0 OR MIT |  |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |  |
 | petgraph | 0.8.3 | MIT OR Apache-2.0 |  |
@@ -341,6 +376,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | proc-macro2 | 1.0.113 | MIT OR Apache-2.0 |  |
 | profiling | 1.0.18 | MIT OR Apache-2.0 |  |
 | proptest | 1.12.0 | MIT OR Apache-2.0 |  |
+| pulldown-cmark | 0.13.6 | MIT | ✔ |
 | pxfm | 0.2.4 | BSD-3-Clause OR Apache-2.0 |  |
 | quick-error | 1.2.3 | MIT/Apache-2.0 |  |
 | quick-error | 2.0.1 | MIT/Apache-2.0 |  |
@@ -361,19 +397,33 @@ plataformas e é gerada por `scripts/licenses.py`.
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |  |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |  |
 | rfd | 0.17.2 | MIT | ✔ |
+| ring | 0.17.14 | Apache-2.0 AND ISC |  |
+| rpassword | 7.5.5 | Apache-2.0 |  |
 | rsqlite-vfs | 0.2.0 | MIT |  |
+| rtoolbox | 0.0.8 | Apache-2.0 |  |
 | rusqlite | 0.44.0 | MIT | ✔ |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |  |
 | rustc-hash | 2.1.5 | Apache-2.0 OR MIT |  |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |  |
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |  |
 | rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |  |
+| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT |  |
+| rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT |  |
+| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 |  |
+| rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 |  |
+| rustls-platform-verifier-android | 0.2.0 | MIT OR Apache-2.0 |  |
+| rustls-webpki | 0.103.17 | ISC |  |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |  |
 | rusty-fork | 0.3.1 | MIT/Apache-2.0 |  |
+| salsa20 | 0.11.0 | MIT OR Apache-2.0 |  |
+| schannel | 0.1.31 | MIT |  |
 | scoped-tls | 1.0.1 | MIT/Apache-2.0 |  |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |  |
+| scrypt | 0.12.0 | MIT OR Apache-2.0 |  |
+| security-framework | 3.7.0 | MIT OR Apache-2.0 |  |
+| security-framework-sys | 2.17.0 | MIT OR Apache-2.0 |  |
 | self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only |  |
-| semver | 1.0.28 | MIT OR Apache-2.0 |  |
+| semver | 1.0.28 | MIT OR Apache-2.0 | ✔ |
 | send_wrapper | 0.6.0 | MIT/Apache-2.0 |  |
 | serde | 1.0.230 | MIT OR Apache-2.0 | ✔ |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |  |
@@ -381,6 +431,8 @@ plataformas e é gerada por `scripts/licenses.py`.
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | ✔ |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 |  |
 | serde_spanned | 1.1.3 | MIT OR Apache-2.0 |  |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 | ✔ |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | ✔ |
 | sharded-slab | 0.1.7 | MIT |  |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |  |
 | signal-hook | 0.3.18 | Apache-2.0/MIT | ✔ |
@@ -401,6 +453,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |  |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |  |
 | strsim | 0.11.1 | MIT |  |
+| subtle | 2.6.1 | BSD-3-Clause |  |
 | syn | 2.0.119 | MIT OR Apache-2.0 |  |
 | syn | 3.0.11 | MIT OR Apache-2.0 |  |
 | synstructure | 0.14.0 | MIT |  |
@@ -410,7 +463,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | target-lexicon | 0.13.5 | Apache-2.0 WITH LLVM-exception |  |
 | tauri-winrt-notification | 0.7.3 | MIT OR Apache-2.0 | ✔ |
 | tauri-winrt-notification | 0.8.1 | MIT OR Apache-2.0 | ✔ |
-| tempfile | 3.27.0 | MIT OR Apache-2.0 |  |
+| tempfile | 3.27.0 | MIT OR Apache-2.0 | ✔ |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 | ✔ |
 | thiserror | 2.0.24 | MIT OR Apache-2.0 | ✔ |
 | thiserror-impl | 1.0.69 | MIT OR Apache-2.0 |  |
@@ -435,14 +488,21 @@ plataformas e é gerada por `scripts/licenses.py`.
 | tray-icon | 0.29.0 | MIT OR Apache-2.0 | ✔ |
 | tree_magic_mini | 3.2.2 | MIT |  |
 | type-map | 0.5.1 | MIT/Apache-2.0 |  |
+| typed-path | 0.13.0 | MIT OR Apache-2.0 |  |
+| typenum | 1.20.1 | MIT OR Apache-2.0 |  |
 | uds_windows | 1.2.1 | MIT |  |
 | unarray | 0.1.4 | MIT OR Apache-2.0 |  |
+| unicase | 2.10.0 | MIT OR Apache-2.0 |  |
 | unicode-general-category | 1.1.0 | Apache-2.0 |  |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |  |
 | unicode-properties | 0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0 |  |
 | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |  |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |  |
+| untrusted | 0.9.0 | ISC |  |
+| ureq | 3.6.1 | MIT OR Apache-2.0 | ✔ |
+| ureq-proto | 0.7.3 | MIT OR Apache-2.0 |  |
 | urlencoding | 2.1.3 | MIT |  |
+| utf8-zero | 0.8.1 | MIT OR Apache-2.0 |  |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT |  |
 | uuid | 1.30.0 | Apache-2.0 OR MIT |  |
 | valuable | 0.1.1 | MIT |  |
@@ -469,6 +529,8 @@ plataformas e é gerada por `scripts/licenses.py`.
 | wayland-sys | 0.31.11 | MIT |  |
 | web-sys | 0.3.108 | MIT OR Apache-2.0 |  |
 | web-time | 1.1.0 | MIT OR Apache-2.0 |  |
+| webpki-root-certs | 1.0.12 | CDLA-Permissive-2.0 |  |
+| webpki-roots | 1.0.12 | CDLA-Permissive-2.0 |  |
 | weezl | 0.1.12 | MIT OR Apache-2.0 |  |
 | wgpu | 30.0.2 | MIT OR Apache-2.0 |  |
 | wgpu-core | 30.0.2 | MIT OR Apache-2.0 |  |
@@ -546,9 +608,13 @@ plataformas e é gerada por `scripts/licenses.py`.
 | zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |  |
 | zerofrom | 0.1.8 | Unicode-3.0 |  |
 | zerofrom-derive | 0.1.8 | Unicode-3.0 |  |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT |  |
+| zeroize_derive | 1.5.0 | Apache-2.0 OR MIT |  |
+| zip | 9.10.1 | MIT | ✔ |
 | zlib-rs | 0.6.10 | Zlib |  |
 | zmij | 1.0.23 | MIT |  |
 | zocket | 0.2.2 | MIT |  |
+| zopfli | 0.8.4 | Apache-2.0 |  |
 | zruntime | 0.2.5 | MIT |  |
 | zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib |  |
 | zune-jpeg | 0.5.19 | MIT OR Apache-2.0 OR Zlib |  |

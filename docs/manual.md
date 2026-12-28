@@ -69,6 +69,16 @@ marque início e fim, divida e remova partes. O original nunca é alterado.
 - **GIF**: com tamanho, quadros por segundo e cores ajustáveis, prévia e estimativa de tamanho medida em uma
   amostra.
 
+## Atualizações
+
+Em **Configurações > Atualizações** você vê a versão instalada, consulta, lê as notas
+e instala. A consulta automática pode ser desligada ou ter outro intervalo, e o
+download automático começa desligado. Em conexão limitada ele espera, se você quiser.
+
+Uma gravação nunca é interrompida sem você confirmar. O histórico do replay se perde
+quando o programa reinicia; antes de instalar, dá para salvá-lo. O canal **Beta**
+recebe versões de teste. Se algo falhar, veja [RECOVERY.md](RECOVERY.md).
+
 ## Linha de comando
 
 ```
@@ -83,6 +93,7 @@ rustclipper status --json
 rustclipper monitors
 rustclipper encoders
 rustclipper quit
+rustclipper update check          # também: status, download, install, install-on-exit, cancel, skip, later
 ```
 
 Se o ambiente não oferecer atalhos globais, associe `rustclipper replay save` a uma
