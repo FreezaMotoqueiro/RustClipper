@@ -438,7 +438,10 @@ fn copy(input: &Path, tmp: &Path, job: &Job, cancel: &Cancel, progress: Progress
             for mut p in held.drain(..) {
                 p.pts += base - z;
                 p.dts += base - z;
-                if p.pts < base || (kind == TrackKind::Audio && p.pts < ends[p.track]) {
+                // Evita som sobreposto na emenda de dois trechos. A folga existe
+                // porque o MKV arredonda os tempos para milissegundos.
+                let overlaps = kind == TrackKind::Audio && p.pts + p.duration / 2 < ends[p.track];
+                if p.pts < base || overlaps {
                     continue;
                 }
                 ends[p.track] = ends[p.track].max(p.end());

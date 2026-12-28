@@ -17,7 +17,7 @@ nem em um computador físico.
 |---|---|
 | Formatação e clippy sem avisos | passou |
 | Unidade: atualizador 51, core 24, plataforma 10, publicação (`xtask`) 7, biblioteca 5, interface 5, motor 4, mídia 4, aplicativo 1 | 111 de 111 |
-| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 6 de 6 |
+| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 7 de 7 |
 
 ## Ponta a ponta no Linux
 
@@ -118,11 +118,12 @@ O teste no Windows encontrou uma falha real: o SVT-AV1 novo recusava a
 configuração usada e derrubava o processo de captura ao iniciar. A configuração
 foi corrigida e os testes de codificador passaram para um processo separado.
 
-Uma execução no Ubuntu falhou uma vez em
-`replay_and_recording_share_one_encoder`: o MP4 saiu 0,25 s mais longo que o MKV de
-origem, acima da tolerância de 0,1 s. Não se repetiu em 10 execuções locais, nove
-delas com três cópias em paralelo. A causa não foi encontrada; o teste agora mostra
-a duração de cada trilha se acontecer de novo.
+Duas execuções no Ubuntu falharam em `replay_and_recording_share_one_encoder`: o MP4
+saiu 0,25 s mais longo que o MKV de origem. A causa era o primeiro pacote de áudio com
+tempo de decodificação zero, que o MP4 contava duas vezes. A investigação achou uma
+falha maior: a conversão descartava cerca de 30% dos quadros de áudio (de 105 para 71 a
+77), porque o MKV arredonda os tempos para milissegundos. As duas foram corrigidas, e
+`late_or_missing_audio_keeps_the_duration` reproduz ambas.
 
 ## Medições
 

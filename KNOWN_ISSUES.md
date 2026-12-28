@@ -22,8 +22,8 @@ Restrições de projeto estão em [docs/limitations.md](docs/limitations.md).
   `deny.toml`.
 - O repositório usa SHA-256. Ferramentas de Git antigas e o `actions/checkout`
   podem falhar; o CI baixa o código por conta própria.
-- Um teste de duração de MP4 falhou uma vez no CI sem se repetir. Detalhes em
-  [TEST_RESULTS.md](TEST_RESULTS.md).
+- Na 0.1.0, gravações convertidas para MP4 ou MOV perdiam parte do áudio. Corrigido no
+  código ainda não lançado; replays salvos não eram afetados.
 - A interface precisa de OpenGL. Em Windows sem driver de vídeo, como algumas
   máquinas virtuais, a janela pode não abrir; a captura e a linha de comando
   funcionam.

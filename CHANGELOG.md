@@ -11,6 +11,12 @@
 - AppImage, com o GStreamer incluído.
 - Página Sobre com versão, commit e tipo de instalação.
 
+### Correções
+
+- Gravações convertidas para MP4 ou MOV, e cortes sem recodificar, perdiam cerca de 30%
+  dos quadros de áudio, o que causava falhas no som.
+- O MP4 podia ficar uma fração de segundo mais longo quando o áudio começava atrasado.
+
 ### Segurança
 
 - Só são aceitas atualizações assinadas pelo projeto e baixadas do repositório oficial.
