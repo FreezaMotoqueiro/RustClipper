@@ -1,0 +1,16 @@
+# Categorias das notas geradas pelo GitHub, segundo as etiquetas dos pull requests.
+changelog:
+  exclude:
+    labels: [ignorar-notas]
+  categories:
+    - { title: Alterações incompatíveis, labels: [incompativel, breaking-change] }
+    - { title: Segurança, labels: [seguranca, security] }
+    - { title: Novidades, labels: [novidade, enhancement, feature] }
+    - { title: Correções, labels: [correcao, bug] }
+    - { title: Desempenho, labels: [desempenho, performance] }
+    - { title: Interface, labels: [interface, ui] }
+    - { title: Windows, labels: [windows] }
+    - { title: Linux, labels: [linux] }
+    - { title: Problemas conhecidos, labels: [problema-conhecido] }
+    - { title: Instruções de instalação, labels: [instalacao] }
+    - { title: Melhorias, labels: ["*"] }

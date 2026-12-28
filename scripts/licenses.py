@@ -23,9 +23,9 @@ O código do RustClipper é distribuído sob a licença MIT.
 | Componente | Licença | Uso |
 |---|---|---|
 | GStreamer e plugins base, good e bad | LGPL-2.1 ou posterior | captura, codificação, reprodução |
-| FFmpeg (libavcodec, pelo gst-libav) | LGPL-2.1 ou posterior nas DLLs do pacote do Windows; varia por distribuição no Linux | codecs adicionais |
-| x264 e x265 (gst-plugins-ugly/bad) | GPL-2.0 ou posterior | opcionais no Linux; não acompanham o pacote do Windows |
-| OpenH264 | BSD-2-Clause | H.264 pela CPU no Windows |
+| FFmpeg (libavcodec, pelo gst-libav) | LGPL-2.1 ou posterior nas DLLs do pacote do Windows e no AppImage; varia por distribuição no Linux | codecs adicionais |
+| x264 e x265 (gst-plugins-ugly/bad) | GPL-2.0 ou posterior | opcionais no Linux; não acompanham o pacote do Windows nem o AppImage |
+| OpenH264 | BSD-2-Clause | H.264 pela CPU no Windows e no AppImage |
 | SVT-AV1, libvpx, dav1d, Opus, FLAC | BSD | AV1, VP9 e áudio |
 | PipeWire e WirePlumber | MIT | captura no Wayland |
 | SQLite (compilado junto) | domínio público | biblioteca de mídia |
@@ -36,6 +36,11 @@ As DLLs do GStreamer no pacote do Windows vêm sem alteração do pacote oficial
 1.28.10 publicado pelo projeto no PyPI. O código-fonte correspondente está em
 <https://gstreamer.freedesktop.org/src/>. Por serem bibliotecas dinâmicas em
 arquivos separados, podem ser substituídas por outra compilação compatível.
+
+O AppImage leva os plugins do GStreamer do Ubuntu 24.04, sem alteração, e um FFmpeg
+6.1.2 compilado por `packaging/appimage/build.sh` sem componentes GPL. As licenças de
+cada biblioteca ficam em `usr/share/licenses`, dentro dele, e o código-fonte em
+<https://launchpad.net/ubuntu/+source> e <https://github.com/FFmpeg/FFmpeg/tree/n6.1.2>.
 
 H.264, HEVC e AAC podem estar sujeitos a patentes em alguns países. AV1, VP9 e
 Opus são alternativas livres de royalties.
