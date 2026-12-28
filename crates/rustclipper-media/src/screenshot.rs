@@ -38,14 +38,19 @@ const RGBA: &str =
     "videoconvert ! video/x-raw,format=RGBA ! appsink name=out sync=false max-buffers=1 drop=true";
 
 /// Espera um frame em `out`, depois de `skip` outros, informando o erro do
-/// pipeline se houver.
-fn pull(p: &gst::Pipeline, wait: Duration, mut skip: u32) -> Result<Frame> {
+/// pipeline se houver. `blank` é quantos frames totalmente pretos podem ser
+/// trocados pelo seguinte.
+fn pull(p: &gst::Pipeline, wait: Duration, mut skip: u32, mut blank: u32) -> Result<Frame> {
     let sink: gst_app::AppSink = child(p, "out")?;
     let limit = Instant::now() + wait;
     loop {
         if let Some(s) = sink.try_pull_sample(gst::ClockTime::from_mseconds(50)) {
             if skip == 0 {
                 let mut f = Frame::from_sample(&s)?;
+                if blank > 0 && is_black(&f.rgba) {
+                    blank -= 1;
+                    continue;
+                }
                 opaque(&mut f.rgba);
                 return Ok(f);
             }
@@ -58,6 +63,10 @@ fn pull(p: &gst::Pipeline, wait: Duration, mut skip: u32) -> Result<Frame> {
             bail!("a fonte não forneceu imagem");
         }
     }
+}
+
+fn is_black(rgba: &[u8]) -> bool {
+    rgba.as_chunks::<4>().0.iter().all(|p| p[..3] == [0; 3])
 }
 
 /// A tela não tem transparência, mas as fontes deixam lixo no quarto byte, que
@@ -117,7 +126,10 @@ fn single(source: &Source, cursor: bool, skip: u32) -> Result<Frame> {
         if p.set_state(gst::State::Playing).is_err() {
             bail!("{}", bus_error(&p).unwrap_or_else(|| "captura recusada".into()));
         }
-        pull(&p, Duration::from_secs(4), skip)
+        // A duplicação de tela do Windows pode começar com um frame vazio. Uma
+        // tela que está mesmo preta sai preta depois destes.
+        let blank = if source.is_windows() { 10 } else { 0 };
+        pull(&p, Duration::from_secs(4), skip, blank)
     })
 }
 
@@ -182,7 +194,7 @@ impl ShotPoint {
             b.make_mut().set_pts(gst::ClockTime::ZERO);
             b.make_mut().set_dts(None);
             src.push_buffer(b)?;
-            pull(&p, Duration::from_secs(2), 0)
+            pull(&p, Duration::from_secs(2), 0, 0)
         })?;
         match self.crop {
             Some(c) => f.crop(c).context("a área fica fora da imagem"),
@@ -231,5 +243,6 @@ mod tests {
         let mut p = vec![0, 0, 0, 0, 9, 8, 7, 3];
         opaque(&mut p);
         assert_eq!(p, [0, 0, 0, 255, 9, 8, 7, 255]);
+        assert!(!is_black(&p) && is_black(&p[..4]));
     }
 }

@@ -73,7 +73,11 @@ try {
         $file = ($r.Out -split "`r?`n")[0]
         $image = [System.Drawing.Bitmap]::new($file)
         Write-Host "imagem: $($image.Width)x$($image.Height), $((Get-Item $file).Length) bytes, alfa $($image.GetPixel(0, 0).A)"
+        $colors = @{}
+        for ($x = 0; $x -lt $image.Width; $x += 16) { for ($y = 0; $y -lt $image.Height; $y += 16) { $colors[$image.GetPixel($x, $y).ToArgb()] = 1 } }
+        Write-Host "cores na amostra: $($colors.Count)"
         if ($image.Width -lt 640 -or $image.GetPixel(0, 0).A -ne 255) { throw 'imagem inválida' }
+        if ($colors.Count -lt 2) { throw 'imagem vazia' }
         $image.Dispose()
     }
     Shot @()
@@ -85,15 +89,22 @@ try {
     $region = Start-Process $exe @('screenshot', '--region') -PassThru -NoNewWindow
     $null = $region.Handle
     $window = $null
-    for ($i = 0; $i -lt 60 -and -not $window; $i++) {
+    for ($i = 0; $i -lt 60 -and -not $window -and -not $region.HasExited; $i++) {
         Start-Sleep -Milliseconds 250
         $window = Get-Process RustClipper -ErrorAction Ignore | Where-Object MainWindowTitle -like 'RustClipper:*'
     }
-    if (-not $window) { throw 'a seleção não abriu' }
-    Start-Sleep 1
-    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-    if (-not $region.WaitForExit(10000)) { $region.Kill(); throw 'Esc não fechou a seleção' }
-    if ($region.ExitCode -ne 0) { throw "cancelar a seleção terminou com código $($region.ExitCode)" }
+    if ($window) {
+        Start-Sleep 1
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+        if (-not $region.WaitForExit(10000)) { $region.Kill(); throw 'Esc não fechou a seleção' }
+        if ($region.ExitCode -ne 0) { throw "cancelar a seleção terminou com código $($region.ExitCode)" }
+    } else {
+        # Sem driver de vídeo não há OpenGL. Só esse motivo é aceito.
+        $why = Join-Path $env:RUSTCLIPPER_HOME 'state/logs/selecao.log'
+        Get-Content $why -ErrorAction Ignore | Write-Host
+        if (-not (Select-String 'ERROR.*(OpenGL|glutin|glow)' $why -ErrorAction Ignore)) { throw 'a seleção não abriu' }
+        Write-Warning 'sem OpenGL neste computador: a seleção de área continua sem validação no Windows'
+    }
     $images = @(Get-ChildItem -Recurse $env:RUSTCLIPPER_HOME -Filter *.png)
     if ($images.Count -ne 3) { throw "esperava 3 imagens, há $($images.Count)" }
     if (-not (Select-String 'avisos próprios disponíveis.*hidden_from_capture: true' $log)) { throw 'avisos próprios indisponíveis' }

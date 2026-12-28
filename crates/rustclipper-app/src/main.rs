@@ -163,7 +163,8 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::SelectRegion => {
             logging::init(&dirs.logs(), "selecao")?;
-            return rustclipper_ui::select_region();
+            // Quem abriu este processo não lê a saída de erro.
+            return rustclipper_ui::select_region().inspect_err(|e| tracing::error!("{e:#}"));
         }
         Cmd::SelfCheck => {
             logging::init(&dirs.logs(), "verificacao")?;
