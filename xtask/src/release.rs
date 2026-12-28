@@ -93,17 +93,35 @@ fn validate(new: &Version) -> Result<()> {
     Ok(())
 }
 
-/// Passa o que está em "Não lançado" para a seção da versão.
-fn move_changes(text: &str, v: &Version, date: &str) -> Result<String> {
+/// Mudanças da versão nova. Uma final também conta as das versões de teste
+/// feitas desde a última final, que quem usa o canal estável não viu.
+fn pending_changes(text: &str, v: &Version) -> Result<String> {
     let body = section(text, NEXT).with_context(|| format!("{CHANGELOG} não tem a seção \"{NEXT}\""))?;
-    if body.is_empty() {
+    let mut parts = vec![body];
+    if v.pre.is_empty() {
+        let titles = text.lines().filter_map(|l| l.strip_prefix("## ")).filter(|t| t.trim() != NEXT);
+        let tests = titles
+            .map_while(|t| Version::parse(t.split(" (").next()?.trim()).ok())
+            .take_while(|t| !t.pre.is_empty());
+        parts.extend(tests.filter_map(|t| section(text, &t.to_string())));
+    }
+    parts.retain(|p| !p.is_empty());
+    if parts.is_empty() {
         bail!("descreva as mudanças em \"{NEXT}\" no {CHANGELOG} antes de publicar");
     }
+    Ok(parts.join("\n\n"))
+}
+
+/// Passa o que está em "Não lançado" para a seção da versão.
+fn move_changes(text: &str, v: &Version, date: &str) -> Result<String> {
+    let changes = pending_changes(text, v)?;
     if section(text, &v.to_string()).is_some() {
         bail!("{CHANGELOG} já tem a seção {v}");
     }
     let head = format!("## {NEXT}\n");
-    Ok(text.replacen(&head, &format!("{head}\n## {v} ({date})\n"), 1))
+    let (before, after) = text.split_once(&head).context("seção não encontrada")?;
+    let older = after.find("\n## ").map_or("", |i| &after[i..]);
+    Ok(format!("{before}{head}\n## {v} ({date})\n\n{changes}\n{older}"))
 }
 
 fn run_visible(root: &Path, program: &str, args: &[&str]) -> Result<()> {
@@ -179,7 +197,7 @@ pub fn run(a: &Args) -> Result<()> {
     if a.dry_run {
         println!("simulação: mudariam {} e {CHANGELOG}", version::files().join(", "));
         println!("commit \"RustClipper {new}\" e tag anotada {tag}");
-        println!("notas da versão:\n\n{}", section(&log, NEXT).unwrap_or("(nada)"));
+        println!("notas da versão:\n\n{}", pending_changes(&log, &new).unwrap_or_else(|_| "(nada)".into()));
         return Ok(());
     }
 
@@ -202,7 +220,7 @@ pub fn run(a: &Args) -> Result<()> {
             run_visible(&root, cargo, &["test", "--workspace", "--locked"])?;
         }
         println!("\n{}\n", git(&root, &["diff", "--stat"])?);
-        println!("notas da versão {new}:\n\n{}\n", section(&log, NEXT).unwrap_or_default());
+        println!("notas da versão {new}:\n\n{}\n", pending_changes(&log, &new)?);
         let action =
             if a.publish { "Criar o commit e a tag e enviar ao GitHub" } else { "Criar o commit e a tag" };
         Ok(a.yes || ask(&format!("{action}?"))?)
@@ -296,5 +314,20 @@ mod tests {
         assert_eq!(section(&n, "0.1.0"), Some("- z"));
         assert!(move_changes(&n, &v("0.3.0"), "x").is_err(), "sem mudanças descritas");
         assert!(move_changes("# H\n", &v("0.3.0"), "x").is_err());
+    }
+
+    #[test]
+    fn a_final_version_gathers_the_test_versions() {
+        let t = "# H\n\n## Não lançado\n\n## 0.3.0-beta.2 (x)\n\n- b2\n\n## 0.3.0-beta.1 (x)\n\n- b1\n\n\
+                 ## 0.2.1 (x)\n\n- z\n\n## 0.2.0-beta.1 (x)\n\n- y\n";
+        // O número pode ser outro, se alguém já usou a tag da final.
+        for new in ["0.3.0", "0.3.1"] {
+            let n = move_changes(t, &v(new), "hoje").unwrap();
+            assert_eq!(section(&n, new), Some("- b2\n\n- b1"));
+            assert_eq!(section(&n, "0.3.0-beta.1"), Some("- b1"));
+            assert_eq!(section(&n, "0.2.1"), Some("- z"));
+        }
+        assert!(move_changes(t, &v("0.3.0-beta.3"), "x").is_err(), "outra versão de teste pede mudanças");
+        assert!(move_changes(&t.replace("-beta.2", "").replace("-beta.1", ""), &v("0.4.0"), "x").is_err());
     }
 }
