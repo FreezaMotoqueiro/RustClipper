@@ -81,7 +81,8 @@ async fn serve(cx: &mut Cx) -> Result<Exit, Failure> {
         .collect();
     if !list.is_empty() {
         cx.board.service(Service::RequestingPermission);
-        let ask = async { portal.bind_shortcuts(&session, &list, None, Default::default()).await?.response() };
+        let ask =
+            async { portal.bind_shortcuts(&session, &list, None, Default::default()).await?.response() };
         tokio::pin!(ask);
         // O diálogo pode ficar aberto; mudanças feitas enquanto isso valem mais.
         let bound = loop {

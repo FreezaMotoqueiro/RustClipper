@@ -4,9 +4,9 @@
 //! Wayland usa o portal GlobalShortcuts; no X11 e no Windows, o registro oficial
 //! de teclas. Nenhuma tecla é lida fora disso.
 
-pub mod keys;
 #[cfg(target_os = "linux")]
 mod kde;
+pub mod keys;
 #[cfg(target_os = "linux")]
 mod linux;
 mod native;
@@ -139,6 +139,17 @@ pub struct Owner {
     pub context: String,
     pub app: String,
     pub name: String,
+}
+
+impl Owner {
+    /// Programa e ação, sem repetir quando os nomes são iguais.
+    pub fn label(&self) -> String {
+        if self.name.is_empty() || self.name == self.app {
+            self.app.clone()
+        } else {
+            format!("{} ({})", self.app, self.name)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,7 +437,11 @@ impl Board {
 
     /// Anota o evento. `true` se um teste o consumiu.
     fn record(&self, action: &str, down: bool) -> bool {
-        let test = self.test.lock().clone().filter(|(a, t)| (a == action || a.is_empty()) && t.elapsed() < TEST_LIMIT);
+        let test = self
+            .test
+            .lock()
+            .clone()
+            .filter(|(a, t)| (a == action || a.is_empty()) && t.elapsed() < TEST_LIMIT);
         let mut r = self.report.lock();
         if down {
             tracing::debug!(action, "atalho recebido");

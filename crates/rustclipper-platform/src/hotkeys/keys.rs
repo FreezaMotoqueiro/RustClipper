@@ -17,8 +17,8 @@ pub struct KeyInfo {
     keysym: &'static str,
     /// Código principal do Qt.
     qt: i32,
-    /// Outros códigos que a mesma tecla produz: sem NumLock, em ABNT2 ou por
-    /// nomes que o Linux dá às teclas F13 em diante.
+    /// Outros códigos que a mesma tecla produz: sem NumLock, em ABNT2 ou com
+    /// outra tabela de teclado.
     also: &'static [i32],
     /// Símbolos com Shift. O KWin compara o símbolo, sem contar o Shift.
     shifted: &'static [i32],
@@ -98,12 +98,13 @@ pub static KEYS: &[KeyInfo] = &[
     key("F10", "F10", "F10", 0x0100_0039),
     key("F11", "F11", "F11", 0x0100_003a),
     key("F12", "F12", "F12", 0x0100_003b),
-    symbol("F13", "F13", "F13", 0x0100_003c, &[0x0100_00f1], &[]),
-    symbol("F14", "F14", "F14", 0x0100_003d, &[0x0100_00a7], &[]),
-    symbol("F15", "F15", "F15", 0x0100_003e, &[0x0100_00a8], &[]),
-    symbol("F16", "F16", "F16", 0x0100_003f, &[0x0100_00a9], &[]),
-    symbol("F17", "F17", "F17", 0x0100_0040, &[0x0100_00aa], &[]),
-    symbol("F18", "F18", "F18", 0x0100_0041, &[0x0100_00ab], &[]),
+    // O Linux entrega F13 a F18 com nomes de teclas multimídia.
+    symbol("F13", "F13", "F13", 0x0100_00f1, &[0x0100_003c], &[]),
+    symbol("F14", "F14", "F14", 0x0100_00a7, &[0x0100_003d], &[]),
+    symbol("F15", "F15", "F15", 0x0100_00a8, &[0x0100_003e], &[]),
+    symbol("F16", "F16", "F16", 0x0100_00a9, &[0x0100_003f], &[]),
+    symbol("F17", "F17", "F17", 0x0100_00aa, &[0x0100_0040], &[]),
+    symbol("F18", "F18", "F18", 0x0100_00ab, &[0x0100_0041], &[]),
     key("F19", "F19", "F19", 0x0100_0042),
     key("F20", "F20", "F20", 0x0100_0043),
     key("F21", "F21", "F21", 0x0100_0044),

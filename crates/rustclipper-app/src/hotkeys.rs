@@ -77,7 +77,7 @@ pub fn run(cmd: HotkeysCmd, dirs: &AppDirs) -> Result<()> {
         HotkeysCmd::Conflicts => {
             let s = client.status()?;
             for (a, s) in s.hotkeys.shortcuts.iter().filter(|(_, s)| s.slot == Slot::Conflict) {
-                let owner = s.owner.as_ref().map(|o| format!("{} ({})", o.app, o.name));
+                let owner = s.owner.as_ref().map(|o| o.label());
                 println!("{a}\t{}\t{}", s.requested, owner.unwrap_or_default());
             }
             return Ok(());
@@ -95,7 +95,7 @@ fn status(s: &Status) -> String {
     let r = &s.hotkeys;
     let mut out = format!("{} | {} | {}\n", r.desktop, r.backend.label(), tr_dyn(r.service.key()));
     for (a, s) in r.shortcuts.iter().filter(|(_, s)| s.slot != Slot::Off) {
-        let owner = s.owner.as_ref().map(|o| format!("  [{}: {}]", o.app, o.name)).unwrap_or_default();
+        let owner = s.owner.as_ref().map(|o| format!(" {}", o.label())).unwrap_or_default();
         let combo = if s.assigned.is_empty() { &s.requested } else { &s.assigned };
         out += &format!("{a:<20} {combo:<20} {}{owner}\n", tr_dyn(s.slot.key()));
     }

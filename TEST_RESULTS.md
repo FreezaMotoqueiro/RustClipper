@@ -16,7 +16,7 @@ nem em um computador físico.
 | Teste | Local |
 |---|---|
 | Formatação e clippy sem avisos | passou |
-| Unidade: atualizador 52, core 34, interface 15, publicação (`xtask`) 14, mídia 12, plataforma 11, biblioteca 5, motor 4, aplicativo 1 | 148 de 148 |
+| Unidade: atualizador 52, core 36, plataforma 25, interface 16, publicação (`xtask`) 14, mídia 12, motor 8, biblioteca 5, aplicativo 1 | 169 de 169 |
 | Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia, prévia sem perda na captura, medidores com sinal conhecido, codificador lento sem acumular atraso | 11 de 11 |
 
 ## Ponta a ponta no Linux
@@ -29,10 +29,21 @@ cor de pontos conhecidos.
 | `scripts/e2e.sh` | assistente obrigatório, instância única, replay com histórico parcial, gravação com replay e atalho global, pausa, imagem, queda e volta do áudio, `kill -9` e recuperação, encerramento com gravação ativa | passou |
 | `scripts/e2e-sources.sh` | monitor, três monitores separados, dois combinados com posição trocada, região, janela, monitor ausente não é trocado por outro | passou |
 | `scripts/e2e-wayland.sh` | portal, PipeWire, replay e gravação no sway | passou, com uma cópia do xdg-desktop-portal-wlr sem a exigência de GPU |
+| `scripts/e2e-plasma.py` | KWin 6.6.4 real sem monitor, com teclas reais: início antes do KWin, tecla presa, troca de combinação, mudança nas telas do KDE, KWin reiniciado, conflito, prioridade com o processo aberto, morto e travado, devolução da tecla | passou, em Ubuntu 26.04 |
 
 A interface da 0.2.1 foi conferida visualmente em X11 virtual: assistente, todas as páginas,
 galeria, player, editor, prévia de GIF e exportação precisa com recorte, cujo
 arquivo foi decodificado.
+
+### Atalhos no Plasma
+
+Além do script, no mesmo KWin: Print, F13, Pause, Scroll Lock, teclado numérico, Super+F10,
+Ctrl+Shift+1 e teclado ABNT2; portal do KDE com queda e volta; conflito resolvido pela interface;
+0,00 s de CPU em 20 s parado; 10 ms do despachante até a ação. O `Print` do Spectacle foi conferido
+com um programa no lugar dele, porque o Spectacle não abre sem placa de vídeo.
+
+Não testado: Plasma em computador real, captura de imagem pelo portal do KDE, GNOME, Hyprland,
+Flatpak, suspensão e bloqueio de tela reais.
 
 ### Interface nova
 

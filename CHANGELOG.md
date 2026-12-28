@@ -15,8 +15,24 @@
   vários arquivos e espiada rápida com a barra de espaço.
 - Páginas próprias para Áudio, Vídeo e Atalhos, e Configurações separadas por categoria.
 - Ganho de sistema e microfone por jogo.
+- Página de atalhos com o estado real de cada tecla, teste que mostra o que o sistema entregou,
+  escolha por lista para Print Screen, Super e teclado numérico, e solução de conflitos.
+- No KDE Plasma, uma tecla de outro programa pode ser entregue ao RustClipper com a sua
+  autorização, sempre ou só durante jogos. Com ele fechado ou travado, a ação original acontece.
+- `rustclipper hotkeys`: `status`, `diagnose`, `reconnect`, `conflicts`, `test`, `prioritize`,
+  `restore` e `dispatch`.
 
 ### Correções
+
+- Atalhos globais no KDE Plasma: agora são registrados direto no KDE. Antes falhavam se o
+  programa fosse aberto fora do menu, ignoravam uma combinação trocada no RustClipper e ficavam
+  mudos para sempre se o pedido de autorização fosse fechado uma vez.
+- Os atalhos voltam sozinhos quando o ambiente gráfico ou o portal reinicia, e esperam por ele
+  quando o RustClipper inicia primeiro.
+- Uma tecla presa não repete a ação, e o microfone de falar enquanto pressiona não fica aberto
+  quando a conexão cai, a tela bloqueia ou o computador suspende.
+- Uma combinação antiga inválida não impede mais de salvar outras configurações.
+- Duas consultas simultâneas aos dispositivos de áudio podiam derrubar o processo de captura.
 
 - Com o codificador abaixo do tempo real, o atraso crescia sem limite e uma gravação iniciada
   depois podia terminar vazia. Agora os quadros repetidos que chegariam tarde são descartados.
@@ -27,6 +43,7 @@
 - `rustclipper open --page` aceita `record`, `audio`, `video` e `hotkeys`. Os nomes antigos
   `home`, `capture` e `editor` continuam funcionando.
 - As configurações da 0.2.1 são lidas sem conversão.
+- `status --json` descreve os atalhos com mais detalhes, em `hotkeys.shortcuts`.
 
 ## 0.2.1 (2026-12-28)
 

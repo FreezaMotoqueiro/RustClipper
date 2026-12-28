@@ -36,3 +36,22 @@ custo, sem codificar, e fecha tudo antes de uma captura começar.
 | `xtask` | versões, manifesto, assinatura e publicação ([detalhes](docs/RELEASE.md)) |
 
 Decisões, fluxos e motivos: [docs/architecture.md](docs/architecture.md).
+
+## Atalhos globais
+
+Uma thread em `rustclipper-platform/src/hotkeys/` é dona dos registros:
+
+| Ambiente | Registro |
+|---|---|
+| KDE Plasma no Wayland | KGlobalAccel pelo D-Bus |
+| outros no Wayland e Flatpak | portal GlobalShortcuts |
+| X11 e Windows | registro nativo |
+
+Só um deles é usado por vez. Ela espera eventos, sem consultas periódicas, e refaz o registro
+quando o serviço reaparece no D-Bus. O que o RustClipper pediu ao KDE fica em
+`kde-hotkeys.json`, na pasta de estado, para distinguir uma mudança feita nas telas do KDE.
+
+Uma tecla tirada de outro programa chega por `rustclipper hotkeys dispatch AÇÃO`, que o KDE
+executa. O comando oferece a ação pelo canal local, com prazo de 1 s e um identificador único.
+Sem aceite, pede ao KDE a ação original. Depois do prazo o processo de captura recusa o pedido,
+então nunca acontecem as duas.

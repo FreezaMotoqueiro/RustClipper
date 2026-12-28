@@ -322,18 +322,20 @@ impl Kde<'_> {
 
         let stored = self.accel.keys(&id).await?;
         // Uma escolha feita nas telas do KDE vale até o usuário mudar aqui. Sem
-        // registro nosso, teclas vazias são sobra de um diálogo fechado.
+        // registro nosso, os dados são da versão que usava o portal: teclas
+        // vazias são sobra de um diálogo fechado, e as padrão ficavam gravadas
+        // mesmo depois de o usuário escolher outras no RustClipper.
         let keep = !force
             && match self.memory.asked.get(action) {
                 Some(a) => a.text == text && a.granted,
-                None => !stored.is_empty(),
+                None => !text.is_empty() && stored.iter().any(|k| !default.contains(k)),
             };
-        let mut owner = None;
-        for k in &want {
-            if owner.is_none() {
-                owner = self.accel.owner(*k, action).await?;
-            }
-        }
+        // Vale a forma principal: outro programa pode ter uma das alternativas
+        // sem atrapalhar a tecla que este teclado envia.
+        let owner = match want.first() {
+            Some(k) => self.accel.owner(*k, action).await?,
+            None => None,
+        };
         let got = if keep {
             self.accel.set(&id, &want, PRESENT).await?
         } else {
@@ -342,7 +344,13 @@ impl Kde<'_> {
         let granted = text.is_empty() || !got.is_empty();
         self.memory.asked.insert(action.into(), Asked { text, granted: granted || keep });
         let slot = match got.first() {
-            Some(_) if got.iter().any(|k| want.contains(k)) => Slot::Active,
+            Some(_) if got.iter().any(|k| want.contains(k)) => {
+                if owner.is_some() {
+                    Slot::Conflict
+                } else {
+                    Slot::Active
+                }
+            }
             Some(_) => Slot::Changed,
             None if want.is_empty() => Slot::Off,
             None if owner.is_some() => Slot::Conflict,

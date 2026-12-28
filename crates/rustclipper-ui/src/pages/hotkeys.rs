@@ -13,11 +13,11 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
     theme::header(ui, tr("settings.hotkeys"), tr("hotkey.subtitle"));
     state(ui, core);
     test(ui, core);
+    priority(ui, core);
     theme::card(ui, tr("hotkey.list"), |ui| {
         let actions = HOTKEY_ACTIONS.map(|(a, _)| a);
         hotkey_field::list(ui, core, &actions);
     });
-    priority(ui, core);
 }
 
 fn tone(s: Service) -> (Icon, Color32) {
@@ -123,10 +123,6 @@ fn test(ui: &mut Ui, core: &mut Core) {
                 });
             }
         });
-        ui.add_space(4.0);
-        if ui.button(tr("hotkey.test_stop")).clicked() {
-            send(core, HotkeyRequest::Test(None));
-        }
     });
 }
 
@@ -149,8 +145,7 @@ fn priority(ui: &mut Ui, core: &mut Core) {
         ui.add(Label::new(theme::muted(text)).wrap().halign(Align::LEFT));
         for (a, s) in r.shortcuts.iter().filter(|(_, s)| s.slot == Slot::Redirected) {
             let owner = s.owner.clone().unwrap_or_default();
-            let (key, app) = (s.requested.as_str(), owner.app.as_str());
-            let hint = tr_with("hotkey.redirected_from", &[("key", key), ("app", app), ("name", &owner.name)]);
+            let hint = tr_with("hotkey.redirected_from", &[("key", &s.requested), ("who", &owner.label())]);
             let title = label(a);
             theme::row(ui, &title, &hint, |ui| {
                 if ui.button(tr("hotkey.restore")).clicked() {

@@ -39,12 +39,17 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
         line(ui, ok, r.backend.label(), &state);
         if let Some(e) = &r.last_error {
             let n = r.recovered.to_string();
-            line(ui, ok, tr("hotkey.last_error"), &format!("{e} ({})", tr_with("hotkey.recovered", &[("n", &n)])));
+            line(
+                ui,
+                ok,
+                tr("hotkey.last_error"),
+                &format!("{e} ({})", tr_with("hotkey.recovered", &[("n", &n)])),
+            );
         }
         for (a, s) in r.shortcuts.iter().filter(|(_, s)| s.slot != Slot::Off) {
             let key = if s.assigned.is_empty() { &s.requested } else { &s.assigned };
             // Cada etapa separada: registro, tecla recebida e ação concluída.
-            let mut text = format!("{key} · {}", tr_dyn(s.slot.key()));
+            let mut text = format!("{key} · {}", crate::hotkey_field::describe(s));
             let _ = write!(text, " · {}", tr_with("hotkey.received", &[("n", &s.received.to_string())]));
             let last = core.status.hotkey_outcomes.get(a);
             if let Some(o) = last {

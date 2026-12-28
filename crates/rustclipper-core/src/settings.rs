@@ -963,6 +963,38 @@ mod tests {
     }
 
     #[test]
+    fn hotkey_options_migrate_without_changing_the_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        // Arquivo da 0.2.1, com uma tecla trocada e outra desligada.
+        let old = "schema = 1\n[hotkeys]\nsave_replay = \"Alt+F10\"\nscreenshot = \"\"\n";
+        std::fs::write(&path, old).unwrap();
+        let mut s = load(&path).settings;
+        assert_eq!((s.hotkeys["save_replay"].as_str(), s.hotkeys["screenshot"].as_str()), ("Alt+F10", ""));
+        assert_eq!(s.hotkey_options, HotkeyOptions::default());
+        assert_eq!(s.hotkey_options.priority, HotkeyPriority::Normal);
+        s.hotkey_options.priority = HotkeyPriority::InGames;
+        s.hotkey_options.prioritized = ["screenshot".into(), "inventada".into()].into();
+        s.validate();
+        save(&path, &s).unwrap();
+        let s = load(&path).settings;
+        assert_eq!(s.hotkey_options.prioritized.iter().collect::<Vec<_>>(), ["screenshot"]);
+        assert_eq!(s.hotkeys["save_replay"], "Alt+F10");
+    }
+
+    #[test]
+    fn priority_applies_only_to_chosen_actions() {
+        let mut o = HotkeyOptions { prioritized: ["screenshot".into()].into(), ..Default::default() };
+        assert!(!o.takes("screenshot", true), "normal");
+        o.priority = HotkeyPriority::WhileRunning;
+        assert!(o.takes("screenshot", false) && !o.takes("save_replay", false));
+        o.priority = HotkeyPriority::InGames;
+        assert!(o.takes("screenshot", true) && !o.takes("screenshot", false));
+        o.priority = HotkeyPriority::Disabled;
+        assert!(!o.takes("screenshot", true));
+    }
+
+    #[test]
     fn missing_fields_and_unversioned_files_migrate() {
         let s = parse("[replay]\nseconds = 45\n").unwrap();
         assert_eq!((s.schema, s.replay.seconds, s.video.fps), (SCHEMA, 45, 60));

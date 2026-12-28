@@ -897,7 +897,8 @@ impl Engine {
             );
         }
         // Só o que mudou: uma combinação antiga não pode impedir de salvar o resto.
-        let changed = |(a, k): &(&String, &String)| !k.is_empty() && self.settings.hotkeys.get(*a) != Some(*k);
+        let changed =
+            |(a, k): &(&String, &String)| !k.is_empty() && self.settings.hotkeys.get(*a) != Some(*k);
         for (_, k) in new.hotkeys.iter().filter(changed) {
             hotkeys::validate(k).map_err(|e| anyhow!("{}: {e}", hotkeys::pretty(k)))?;
         }

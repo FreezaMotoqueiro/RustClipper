@@ -70,7 +70,9 @@ fn pressed(i: &mut InputState) -> Option<(Key, Modifiers)> {
             // Shift troca o símbolo dos números; a posição física não. Nas outras
             // teclas vale o que está escrito nela, em qualquer layout.
             let digit = physical_key.filter(|k| (Key::Num0..=Key::Num9).contains(k));
-            Some((digit.unwrap_or(*key), *modifiers))
+            let key = digit.unwrap_or(*key);
+            // Ctrl, Shift e Alt também chegam como teclas, antes da principal.
+            (key == Key::Escape || code(key).is_some()).then_some((key, *modifiers))
         }
         // O egui transforma estas combinações em ações de edição.
         Event::Copy => Some((Key::C, held)),
@@ -141,7 +143,7 @@ fn row(ui: &mut Ui, core: &mut Core, action: &str, open: &mut Option<Open>) {
     let (icon, color) = if repeated { (Icon::Warning, theme::WARNING) } else { look(slot) };
     let text = if repeated {
         tr("hotkey.conflict").to_string()
-    } else if current.is_empty() {
+    } else if current.is_empty() && !slot.works() {
         tr("hotkey.slot.off").into()
     } else if pending {
         tr("hotkey.slot.waiting").into()
@@ -155,7 +157,7 @@ fn row(ui: &mut Ui, core: &mut Core, action: &str, open: &mut Option<Open>) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add_space(6.0);
             ui.add(Label::new(label(action)).wrap());
-            ui.horizontal(|ui| {
+            theme::line(ui, 18.0, |ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 theme::glyph(ui, icon, 13.0, color);
                 let text = RichText::new(text).color(color).size(size::SMALL);
@@ -167,13 +169,17 @@ fn row(ui: &mut Ui, core: &mut Core, action: &str, open: &mut Option<Open>) {
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if !mine {
-                let clear = !current.is_empty();
+                // Uma tecla dada só nas telas do KDE também pode ser retirada.
+                let clear = !current.is_empty() || slot.works();
                 if ui
                     .add_enabled_ui(clear, |ui| {
                         theme::icon_button(ui, Icon::Close, tr("hotkey.clear"), 30.0).clicked()
                     })
                     .inner
                 {
+                    if current.is_empty() {
+                        send(core, HotkeyRequest::Apply(action.into()));
+                    }
                     core.settings.hotkeys.insert(action.into(), String::new());
                 }
                 if theme::icon_button(ui, Icon::List, tr("hotkey.pick"), 30.0).clicked() {
@@ -198,7 +204,7 @@ fn row(ui: &mut Ui, core: &mut Core, action: &str, open: &mut Option<Open>) {
             }
             if slot.works() && !mine {
                 let testing = core.status.hotkeys.test.as_ref().is_some_and(|t| t.action == action);
-                if ui.selectable_label(testing, tr("hotkey.test")).clicked() {
+                if ui.add(Button::new(tr("hotkey.test")).selected(testing)).clicked() {
                     let on = (!testing).then(|| action.to_string());
                     send(core, HotkeyRequest::Test(on));
                 }
@@ -219,10 +225,10 @@ fn row(ui: &mut Ui, core: &mut Core, action: &str, open: &mut Option<Open>) {
 }
 
 /// Situação de um atalho em uma frase curta.
-fn describe(s: &rustclipper_platform::hotkeys::Shortcut) -> String {
+pub fn describe(s: &rustclipper_platform::hotkeys::Shortcut) -> String {
     let state = tr_dyn(s.slot.key());
     match (s.slot, &s.owner) {
-        (Slot::Conflict | Slot::Redirected, Some(o)) => format!("{state}: {} ({})", o.app, o.name),
+        (Slot::Conflict | Slot::Redirected, Some(o)) => format!("{state} {}", o.label()),
         (Slot::Changed, _) => format!("{state}: {}", s.assigned),
         // O portal pode escrever a tecla do jeito do ambiente.
         (Slot::Active, _) if !s.assigned.eq_ignore_ascii_case(&s.requested) && !s.assigned.is_empty() => {
@@ -279,13 +285,12 @@ fn pick(ui: &mut Ui, core: &mut Core, action: &str, mut c: Combo, open: &mut Opt
         ui.add(Label::new(theme::muted(tr("hotkey.pick_hint"))).wrap());
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            for (on, name) in [
-                (&mut c.ctrl, "Ctrl"),
-                (&mut c.shift, "Shift"),
-                (&mut c.alt, "Alt"),
-                (&mut c.logo, "Super"),
-            ] {
-                ui.checkbox(on, name);
+            for (on, name) in
+                [(&mut c.ctrl, "Ctrl"), (&mut c.shift, "Shift"), (&mut c.alt, "Alt"), (&mut c.logo, "Super")]
+            {
+                if ui.add(Button::new(name).selected(*on)).clicked() {
+                    *on = !*on;
+                }
             }
         });
         theme::row(ui, tr("hotkey.key"), "", |ui| {
@@ -330,10 +335,10 @@ fn conflict(ui: &mut Ui, core: &mut Core, action: &str, open: &mut Option<Open>)
     let m = theme::modal("hotkey-conflict").show(ui.ctx(), |ui| {
         ui.set_width(460.0);
         theme::dialog_title(ui, tr("hotkey.conflict_title"));
-        let args = [("key", s.requested.as_str()), ("app", &owner.app), ("name", &owner.name)];
+        let who = owner.label();
+        let args = [("key", s.requested.as_str()), ("app", owner.app.as_str()), ("who", &who)];
         // Um dono que o sistema não informa não ganha um nome inventado.
-        let text =
-            if owner.app.is_empty() { "hotkey.conflict_unknown" } else { "hotkey.conflict_text" };
+        let text = if owner.app.is_empty() { "hotkey.conflict_unknown" } else { "hotkey.conflict_text" };
         ui.add(Label::new(tr_with(text, &args)).wrap());
         ui.add_space(8.0);
         let option = |ui: &mut Ui, title: &str, hint: &str, main: bool| {
@@ -402,8 +407,13 @@ mod tests {
         };
         let mut i = InputState::default();
         i.events = vec![key(Key::Exclamationmark, Key::Num1), Event::Text("!".into())];
-        assert_eq!(pressed(&mut i).and_then(|(k, m)| combination(m, k)).as_deref(), Some("Ctrl+Shift+Digit1"));
+        assert_eq!(
+            pressed(&mut i).and_then(|(k, m)| combination(m, k)).as_deref(),
+            Some("Ctrl+Shift+Digit1")
+        );
         assert!(i.events.is_empty());
+        i.events = vec![key(Key::ShiftLeft, Key::ShiftLeft), key(Key::J, Key::J)];
+        assert_eq!(pressed(&mut i).and_then(|(k, m)| combination(m, k)).as_deref(), Some("Ctrl+Shift+KeyJ"));
         // Teclado AZERTY: a tecla escrita A está na posição do Q.
         i.events = vec![key(Key::A, Key::Q)];
         assert_eq!(pressed(&mut i).and_then(|(k, m)| combination(m, k)).as_deref(), Some("Ctrl+Shift+KeyA"));
