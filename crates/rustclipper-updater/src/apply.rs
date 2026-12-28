@@ -251,7 +251,7 @@ impl Swap {
                     .flatten()
                     .filter_map(|e| e.file_name().into_string().ok())
                     .collect();
-                names.sort_by_key(is_program);
+                names.sort_by_key(|n| is_program(n));
                 for name in names {
                     let to = self.target.join(&name);
                     if to.exists() {
@@ -316,7 +316,7 @@ impl Swap {
                     .flatten()
                     .filter_map(|e| e.file_name().into_string().ok())
                     .collect();
-                back.sort_by_key(is_program);
+                back.sort_by_key(|n| is_program(n));
                 for name in back {
                     copy_tree(&self.copy.join(&name), &self.target.join(&name))?;
                 }
@@ -334,7 +334,7 @@ impl Swap {
     }
 }
 
-fn is_program(name: &String) -> bool {
+fn is_program(name: &str) -> bool {
     name.eq_ignore_ascii_case("RustClipper.exe")
 }
 
