@@ -1,6 +1,7 @@
 //! Ações sobre arquivos da biblioteca: menu, diálogos e área de transferência.
 //! A galeria e os clipes recentes oferecem as mesmas.
 
+use super::deletion::{Deletion, Wish};
 use crate::core::{Core, Page, name};
 use crate::pages::date;
 use crate::theme;
@@ -14,7 +15,6 @@ use std::path::PathBuf;
 
 enum Dialog {
     Rename(i64, String),
-    Delete(Vec<Item>),
     Properties(Box<Item>),
 }
 
@@ -32,12 +32,16 @@ pub enum Act {
     External,
     Properties,
     Move,
+    /// Pela preferência do usuário.
     Delete,
+    Trash,
+    Erase,
 }
 
 #[derive(Default)]
 pub struct Media {
     dialog: Option<Dialog>,
+    pub deletion: Deletion,
     /// Mantido vivo: no X11 e no Wayland o conteúdo some com o dono.
     clipboard: Option<arboard::Clipboard>,
 }
@@ -45,43 +49,42 @@ pub struct Media {
 impl Media {
     /// Um diálogo está aberto e fica com o teclado.
     pub fn busy(&self) -> bool {
-        self.dialog.is_some()
+        self.dialog.is_some() || self.deletion.asking()
     }
 
     /// Menu do botão direito. `one` indica que só um item está em jogo.
     pub fn context(r: &Response, item: &Item, one: bool) -> Option<Act> {
         let mut act = None;
         r.context_menu(|ui| {
-            theme::menu(ui, 190.0);
-            let mut add = |ui: &mut Ui, on: bool, text: &str, a: Act| {
-                if ui.add_enabled(on, Button::new(text)).clicked() {
+            theme::menu(ui, 250.0);
+            let mut add = |ui: &mut Ui, on: bool, text: &str, keys: &str, a: Act| {
+                if ui.add_enabled(on, Button::new(text).shortcut_text(theme::muted(keys))).clicked() {
                     act = Some(a);
                     ui.close();
                 }
             };
-            add(ui, one, tr(if item.is_video() { "media.play" } else { "media.open" }), Act::Open);
-            add(ui, one && item.is_video(), tr("media.edit"), Act::Edit);
-            add(ui, one, tr("media.external"), Act::External);
-            add(ui, one, tr("media.folder"), Act::Folder);
+            add(ui, one, tr(if item.is_video() { "media.play" } else { "media.open" }), "Enter", Act::Open);
+            add(ui, one && item.is_video(), tr("media.edit"), "Ctrl+E", Act::Edit);
+            add(ui, one, tr("media.external"), "", Act::External);
+            add(ui, one, tr("media.folder"), "", Act::Folder);
             ui.separator();
-            add(
-                ui,
-                true,
-                tr(if item.favorite { "media.unfavorite" } else { "media.favorite" }),
-                Act::Favorite,
-            );
-            add(ui, true, tr(if item.protected { "media.unprotect" } else { "media.protect" }), Act::Protect);
+            let fav = if item.favorite { "media.unfavorite" } else { "media.favorite" };
+            add(ui, true, tr(fav), "", Act::Favorite);
+            let lock = if item.protected { "media.unprotect" } else { "media.protect" };
+            add(ui, true, tr(lock), "", Act::Protect);
             ui.separator();
-            add(ui, true, tr("media.copy"), Act::CopyFiles);
-            add(ui, true, tr("media.copy_path"), Act::CopyPath);
+            add(ui, true, tr("media.copy"), "Ctrl+C", Act::CopyFiles);
+            add(ui, true, tr("media.copy_path"), "Ctrl+Shift+C", Act::CopyPath);
             if item.kind == MediaKind::Screenshot {
-                add(ui, one, tr("media.copy_image"), Act::CopyImage);
+                add(ui, one, tr("media.copy_image"), "", Act::CopyImage);
             }
             ui.separator();
-            add(ui, one, tr("media.rename"), Act::Rename);
-            add(ui, true, tr("media.move"), Act::Move);
-            add(ui, one, tr("media.properties"), Act::Properties);
-            add(ui, true, tr("media.delete"), Act::Delete);
+            add(ui, one, tr("media.rename"), "F2", Act::Rename);
+            add(ui, true, tr("media.move"), "", Act::Move);
+            add(ui, one, tr("media.properties"), "", Act::Properties);
+            ui.separator();
+            add(ui, true, tr("media.trash"), "Delete", Act::Trash);
+            add(ui, true, tr("media.erase"), "Shift+Delete", Act::Erase);
         });
         act
     }
@@ -99,8 +102,9 @@ impl Media {
                 core.page = Page::Player;
             }
             Act::Edit => {
-                core.open = Some(first);
-                core.page = Page::Editor;
+                if first.is_video() {
+                    core.open_editor(first);
+                }
             }
             Act::Favorite | Act::Protect => {
                 let fav = matches!(a, Act::Favorite);
@@ -149,7 +153,9 @@ impl Media {
                     });
                 }
             }
-            Act::Delete => self.dialog = Some(Dialog::Delete(items)),
+            Act::Delete => self.deletion.start(core, items, Wish::Preferred),
+            Act::Trash => self.deletion.start(core, items, Wish::Trash),
+            Act::Erase => self.deletion.start(core, items, Wish::Erase),
         }
         Ok(())
     }
@@ -162,6 +168,7 @@ impl Media {
     }
 
     pub fn dialogs(&mut self, ui: &mut Ui, core: &mut Core) {
+        self.deletion.show(ui, core);
         let Some(mut d) = self.dialog.take() else { return };
         let mut keep = true;
         let m = theme::modal("media-dialog").show(ui.ctx(), |ui| {
@@ -177,34 +184,6 @@ impl Media {
                         keep = r.is_err();
                         core.report(r);
                         core.library_revision += 1;
-                    }
-                }
-                Dialog::Delete(items) => {
-                    let locked = items.iter().filter(|i| i.protected).count();
-                    let n = (items.len() - locked).to_string();
-                    theme::dialog_title(ui, tr("media.delete"));
-                    ui.label(tr_with("gallery.delete_ask", &[("n", &n)]));
-                    if let [one] = items.as_slice() {
-                        ui.label(theme::muted(one.file_name()));
-                    }
-                    if locked > 0 {
-                        ui.colored_label(
-                            theme::WARNING,
-                            tr_with("gallery.locked", &[("n", &locked.to_string())]),
-                        );
-                    }
-                    if buttons(ui, tr("media.delete"), &mut keep) {
-                        keep = false;
-                        let items: Vec<Item> = items.iter().filter(|i| !i.protected).cloned().collect();
-                        for i in &items {
-                            core.thumbs.forget(i.id);
-                        }
-                        core.background(move |l| {
-                            for i in &items {
-                                l.delete(i.id, false)?;
-                            }
-                            Ok(Some(tr_with("gallery.deleted", &[("n", &items.len().to_string())])))
-                        });
                     }
                 }
                 Dialog::Properties(i) => {

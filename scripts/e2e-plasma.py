@@ -301,6 +301,16 @@ def main():
     press("print")
     check((opened(), received("screenshot")), (1, 1), "a tecla é do dono de novo")
 
+    print("== aviso por cima da tela")
+    check(ipc({"Status": {"gui": False}})["Status"]["overlay_error"], None, "o KWin aceita avisos próprios")
+    s = ipc("GetSettings")["Settings"]
+    s["notifications"].update(enabled=True, method="overlay")
+    ipc({"SetSettings": s})
+    ipc("TestNotice")
+    time.sleep(1.5)
+    log = open(f"{WORK}/daemon.log", errors="replace").read()
+    check("aviso próprio não exibido" in log, False, "aviso desenhado sem recusa")
+
     print("== encerramento")
     rc("quit")
     d.wait(timeout=20)

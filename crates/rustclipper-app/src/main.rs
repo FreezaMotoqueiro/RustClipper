@@ -10,7 +10,7 @@ use rustclipper_core::estimate::{clock, human_bytes};
 use rustclipper_core::i18n::{self, tr};
 use rustclipper_core::settings;
 use rustclipper_engine::Client;
-use rustclipper_engine::protocol::{Command, Phase, RecordingState, Reply, Status};
+use rustclipper_engine::protocol::{Command, Phase, RecordingState, Reply, Shot, ShotArea, Status};
 use rustclipper_engine::updater::{Request, View, When};
 use std::process::ExitCode;
 
@@ -50,8 +50,22 @@ enum Cmd {
         #[command(subcommand)]
         action: RecordingCmd,
     },
-    /// Captura a tela.
-    Screenshot,
+    /// Captura a tela, mesmo com o replay desligado. Sem opções, usa a fonte
+    /// das gravações.
+    Screenshot {
+        /// O monitor inteiro, mesmo que as gravações usem uma janela ou região.
+        #[arg(long, conflicts_with = "region")]
+        fullscreen: bool,
+        /// Escolhe uma área na tela.
+        #[arg(long)]
+        region: bool,
+        /// Identificador ou número do monitor, como em `rustclipper monitors`.
+        #[arg(long)]
+        monitor: Option<String>,
+    },
+    /// Usado pelo processo de captura para escolher uma área.
+    #[command(hide = true)]
+    SelectRegion,
     /// Liga ou desliga o microfone.
     Microphone {
         #[arg(value_parser = ["on", "off", "toggle"], default_value = "toggle")]
@@ -153,6 +167,11 @@ fn run(cli: Cli) -> Result<()> {
             rustclipper_media::encoders::probe_worker(&ids);
             return Ok(());
         }
+        Cmd::SelectRegion => {
+            logging::init(&dirs.logs(), "selecao")?;
+            // Quem abriu este processo não lê a saída de erro.
+            return rustclipper_ui::select_region().inspect_err(|e| tracing::error!("{e:#}"));
+        }
         Cmd::Hotkeys { action } => return hotkeys::run(action, &dirs),
         Cmd::SelfCheck => {
             logging::init(&dirs.logs(), "verificacao")?;
@@ -204,7 +223,14 @@ fn run(cli: Cli) -> Result<()> {
             RecordingCmd::Resume => Command::PauseRecording(Some(false)),
             RecordingCmd::Toggle => Command::ToggleRecording,
         },
-        Cmd::Screenshot => Command::Screenshot,
+        Cmd::Screenshot { fullscreen, region, monitor } => {
+            let area = match (region, fullscreen || monitor.is_some()) {
+                (true, _) => ShotArea::Region,
+                (false, true) => ShotArea::Full,
+                _ => ShotArea::Source,
+            };
+            Command::Screenshot(Shot { area, monitor })
+        }
         Cmd::Microphone { state } => Command::SetMicrophone(match state.as_str() {
             "on" => Some(true),
             "off" => Some(false),
@@ -215,8 +241,13 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Quit => Command::Shutdown,
     };
     // Ligar algo inicia o processo de captura; o resto exige que ele exista.
-    if matches!(command, Command::SetReplay(Some(true)) | Command::StartRecording | Command::ToggleRecording)
-    {
+    if matches!(
+        command,
+        Command::SetReplay(Some(true))
+            | Command::StartRecording
+            | Command::ToggleRecording
+            | Command::Screenshot(_)
+    ) {
         if !settings::load(&dirs.settings_file()).settings.first_run_done {
             bail!(tr("error.setup_first"));
         }

@@ -35,7 +35,7 @@ pub fn recent(ui: &mut Ui, core: &mut Core, media: &mut Media) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for item in &items {
-            let (rect, r) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+            let (rect, r) = place(ui, item, vec2(w, h));
             thumb(ui, core, item, rect, &r, false);
             let r = r.on_hover_text(format!("{}\n{} · {}", item.file_name(), item.game, date(item.created)));
             if r.clicked() {
@@ -114,9 +114,18 @@ pub fn thumb(ui: &Ui, core: &mut Core, item: &Item, rect: Rect, r: &Response, se
     }
 }
 
+/// Reserva o espaço de um item com uma identidade que é só dele. A automática
+/// muda quando algo aparece antes na página, como a barra de seleção, e com ela
+/// se perdiam o menu recém-aberto e o segundo clique de um clique duplo.
+pub fn place(ui: &mut Ui, item: &Item, size: Vec2) -> (Rect, Response) {
+    let (_, rect) = ui.allocate_space(size);
+    let r = ui.interact(rect, Id::unique(("media", item.id)), Sense::click());
+    (rect, r)
+}
+
 /// Miniatura com nome, jogo e data.
 pub fn tile(ui: &mut Ui, core: &mut Core, item: &Item, w: f32, selected: bool) -> Response {
-    let (rect, r) = ui.allocate_exact_size(vec2(w, tile_height(w)), Sense::click());
+    let (rect, r) = place(ui, item, vec2(w, tile_height(w)));
     if !ui.is_rect_visible(rect) {
         return r;
     }

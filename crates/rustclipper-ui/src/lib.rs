@@ -8,8 +8,11 @@ mod hotkey_field;
 mod markdown;
 mod nav;
 mod pages;
+mod region;
 mod theme;
 mod thumbs;
+#[cfg(test)]
+mod ui_tests;
 
 use crate::core::{Core, Page};
 use anyhow::{Result, anyhow};
@@ -22,6 +25,8 @@ use rustclipper_engine::protocol::{Command, Phase};
 use rustclipper_engine::updater::Request;
 use rustclipper_platform::icon;
 use std::sync::atomic::Ordering::Relaxed;
+
+pub use region::run as select_region;
 
 /// Abre a janela; se já houver uma, apenas a traz para a frente.
 pub fn run(dirs: AppDirs, page: Option<String>) -> Result<()> {
@@ -69,9 +74,22 @@ impl eframe::App for App {
         self.core.receive(ctx);
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         self.core.backend.relaxed.store(!focused, Relaxed);
+        let hidden = ctx.input(|i| i.viewport().minimized == Some(true));
+        self.core.backend.hidden.store(hidden, Relaxed);
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.core.close();
+    }
+}
+
+impl App {
+    /// Um quadro inteiro da janela.
+    fn draw(&mut self, ui: &mut Ui) {
         let core = &mut self.core;
         theme::set_motion(ui.ctx(), core.settings.interface.reduce_motion);
         core.enlarged &= core.page == Page::Record;
@@ -111,10 +129,6 @@ impl eframe::App for App {
         if let Some(r) = ui.ctx().input(|i| i.viewport().inner_rect) {
             core.window = Some((r.width(), r.height()));
         }
-    }
-
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
-        self.core.close();
     }
 }
 

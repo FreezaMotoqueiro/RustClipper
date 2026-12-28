@@ -231,7 +231,7 @@ fn record(ui: &mut Ui, core: &mut Core) {
     let shot = vec2(w, size::CONTROL + 2.0);
     let r = theme::action(ui, Tone::Secondary, Some(Icon::Camera), tr("home.screenshot"), shot);
     if hint(r, core, "screenshot").clicked() {
-        core.backend.send(Command::Screenshot);
+        core.backend.send(Command::Screenshot(Default::default()));
     }
 }
 

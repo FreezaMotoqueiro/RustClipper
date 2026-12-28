@@ -21,6 +21,7 @@ crossbeam-channel.workspace = true
 parking_lot.workspace = true
 chrono.workspace = true
 interprocess = "2"
+arboard = { version = "3", features = ["wayland-data-control"] }
 fs4.workspace = true
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 

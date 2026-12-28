@@ -36,6 +36,8 @@ plataformas e é gerada por `scripts/licenses.py`.
 
 | Biblioteca | Versão | Licença | Direta |
 |---|---|---|---|
+| ab_glyph | 0.2.33 | Apache-2.0 | ✔ |
+| ab_glyph_rasterizer | 0.1.10 | Apache-2.0 |  |
 | accesskit | 0.25.2 | MIT OR Apache-2.0 |  |
 | accesskit_atspi_common | 0.21.2 | MIT OR Apache-2.0 |  |
 | accesskit_consumer | 0.39.3 | MIT OR Apache-2.0 |  |
@@ -347,6 +349,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | orbclient | 0.3.55 | MIT |  |
 | ordered-stream | 0.2.1 | MIT OR Apache-2.0 |  |
 | os_pipe | 1.2.4 | MIT |  |
+| owned_ttf_parser | 0.25.3 | Apache-2.0 |  |
 | parking | 2.2.1 | Apache-2.0 OR MIT |  |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 | ✔ |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |  |
@@ -487,6 +490,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | trash | 5.4.2 | MIT | ✔ |
 | tray-icon | 0.29.0 | MIT OR Apache-2.0 | ✔ |
 | tree_magic_mini | 3.2.2 | MIT |  |
+| ttf-parser | 0.25.1 | MIT OR Apache-2.0 |  |
 | type-map | 0.5.1 | MIT/Apache-2.0 |  |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 |  |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |  |
@@ -519,12 +523,12 @@ plataformas e é gerada por `scripts/licenses.py`.
 | wasm-bindgen-macro-support | 0.2.131 | MIT OR Apache-2.0 |  |
 | wasm-bindgen-shared | 0.2.131 | MIT OR Apache-2.0 |  |
 | wayland-backend | 0.3.17 | MIT |  |
-| wayland-client | 0.31.15 | MIT |  |
+| wayland-client | 0.31.15 | MIT | ✔ |
 | wayland-csd-frame | 0.3.0 | MIT |  |
 | wayland-cursor | 0.31.14 | MIT |  |
-| wayland-protocols | 0.32.13 | MIT |  |
+| wayland-protocols | 0.32.13 | MIT | ✔ |
 | wayland-protocols-plasma | 0.3.12 | MIT |  |
-| wayland-protocols-wlr | 0.3.12 | MIT |  |
+| wayland-protocols-wlr | 0.3.12 | MIT | ✔ |
 | wayland-scanner | 0.31.11 | MIT |  |
 | wayland-sys | 0.31.11 | MIT |  |
 | web-sys | 0.3.108 | MIT OR Apache-2.0 |  |

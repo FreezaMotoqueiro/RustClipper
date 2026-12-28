@@ -4,12 +4,22 @@ use anyhow::{Context, Result, bail};
 use ashpd::desktop::PersistMode;
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use parking_lot::Mutex;
+use rustclipper_core::i18n::tr;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::Duration;
 
-fn runtime() -> Result<tokio::runtime::Runtime> {
-    Ok(tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()?)
+/// O `ashpd` guarda uma conexão para o processo inteiro, atendida pelo runtime
+/// em que nasceu. Se ele terminasse junto com uma captura, os pedidos seguintes
+/// ficariam sem resposta; por isso há um só, que nunca é encerrado.
+fn runtime() -> Result<&'static tokio::runtime::Runtime> {
+    static ONE: Mutex<Option<&'static tokio::runtime::Runtime>> = Mutex::new(None);
+    let mut one = ONE.lock();
+    if let Some(r) = *one {
+        return Ok(r);
+    }
+    let r = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()?;
+    Ok(one.insert(Box::leak(Box::new(r))))
 }
 
 #[derive(Debug, Clone)]
@@ -65,7 +75,7 @@ pub fn request(multiple: bool, windows: bool, cursor: bool, token: Option<String
             }
         };
         rt.block_on(async move {
-            match open(multiple, windows, cursor, token).await {
+            match answered(open(multiple, windows, cursor, token)).await {
                 Ok((cast, proxy, keep, mut renewals)) => {
                     let _ = tx.send(Ok(cast));
                     // A conexão D-Bus mantém a sessão viva até o fim do uso.
@@ -89,6 +99,13 @@ pub fn request(multiple: bool, windows: bool, cursor: bool, token: Option<String
     let mut cast = rx.recv().context("o portal foi encerrado")??;
     cast.stop = Some(stop);
     Ok(cast)
+}
+
+/// Um portal sem a parte do ambiente gráfico, ou que caiu no meio do pedido,
+/// nunca responde. Desistir também fecha um diálogo esquecido.
+async fn answered<T>(f: impl Future<Output = Result<T>>) -> Result<T> {
+    let limit = Duration::from_secs(120);
+    tokio::time::timeout(limit, f).await.unwrap_or_else(|_| bail!(tr("error.portal_silent")))
 }
 
 /// O usuário recusou o diálogo; insistir seria contornar a decisão dele.
@@ -146,7 +163,7 @@ async fn open(multiple: bool, windows: bool, cursor: bool, token: Option<String>
 
 /// Captura uma imagem pelo portal. Devolve o arquivo criado por ele.
 pub fn screenshot() -> Result<std::path::PathBuf> {
-    runtime()?.block_on(async {
+    runtime()?.block_on(answered(async {
         let r = ashpd::desktop::screenshot::Screenshot::request()
             .interactive(false)
             .send()
@@ -156,7 +173,7 @@ pub fn screenshot() -> Result<std::path::PathBuf> {
         let uri = r.uri().to_string();
         let path = uri.strip_prefix("file://").context("endereço inesperado do portal")?;
         Ok(percent_decode(path).into())
-    })
+    }))
 }
 
 fn percent_decode(s: &str) -> String {

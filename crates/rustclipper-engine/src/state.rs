@@ -7,13 +7,16 @@
 use crate::dispatch::{Desk, now_ms};
 use crate::journal::{self, Entry, Journal};
 use crate::monitor::Monitor;
+use crate::notice::{Notice, Route, Scene, dimensions, reason, route};
 use crate::protocol::*;
 use crate::recording;
+use crate::shot::{self, Picked, Taken, Way};
 use crate::sources::{self, Target};
 use anyhow::{Context, Result, anyhow, bail};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use parking_lot::Mutex;
 use rustclipper_core::dirs::AppDirs;
+use rustclipper_core::estimate::spoken;
 use rustclipper_core::i18n::{self, tr, tr_dyn, tr_with};
 use rustclipper_core::naming::{self, DESKTOP, MediaKind, NameContext};
 use rustclipper_core::packet::{SECOND, StreamEvent, StreamInfo, TrackKind};
@@ -24,15 +27,17 @@ use rustclipper_library::Library;
 use rustclipper_media::capture::{Capture, CaptureEvent, Stats};
 use rustclipper_media::encoders::{self, Encoder};
 use rustclipper_media::export::{self, Cancel, Job, Mode, Transcode};
+use rustclipper_media::frames::Frame;
 use rustclipper_media::info::MediaInfo;
 use rustclipper_media::preview::Decoder;
 use rustclipper_media::recorder::{Limits, Recorder, RecorderEvent};
-use rustclipper_media::{clock_now, replay_save, screenshot};
+use rustclipper_media::{chime, clock_now, replay_save};
 use rustclipper_platform::games::{Catalog, Game, Scanner};
 use rustclipper_platform::hotkeys::{self, Hotkeys};
 use rustclipper_platform::icon::State as IconState;
+use rustclipper_platform::overlay::{Icon, Look, Overlay, Tone};
 use rustclipper_platform::tray::{Model, Tray};
-use rustclipper_platform::{Session, autostart, notify};
+use rustclipper_platform::{Session, autostart, monitors, notify};
 use rustclipper_updater::{Activity, Effect, Request, Updater};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -55,8 +60,35 @@ pub(crate) enum Msg {
         kind: MediaKind,
         game: String,
         result: Result<(PathBuf, MediaInfo)>,
-        note: Option<String>,
+        /// O que avisar em caso de sucesso.
+        notice: Option<Notice>,
     },
+    Shot {
+        game: String,
+        result: Result<Taken>,
+        open: bool,
+    },
+    /// Área escolhida, para lembrar na próxima vez.
+    Area(String, Rect),
+}
+
+/// Uma captura de tela pedida, com tudo o que ela precisa.
+struct ShotJob {
+    ways: Vec<Way>,
+    cursor: bool,
+    target: shot::Target,
+    game: String,
+    open: bool,
+    region: Option<RegionJob>,
+    reply: Sender<Reply>,
+    _count: CountGuard,
+}
+
+struct RegionJob {
+    confirm: bool,
+    /// Última área e a tela em que foi feita, se o usuário quer lembrar.
+    last: Option<Option<(String, Rect)>>,
+    session: Session,
 }
 
 /// Estado lido pelos clientes sem passar pela thread do motor.
@@ -68,17 +100,19 @@ pub(crate) struct Shared {
     gui_seen: Mutex<Option<Instant>>,
     /// A interface está exportando um vídeo ou GIF.
     gui_busy: AtomicBool,
+    gui_hidden: AtomicBool,
     detect_games: AtomicBool,
     pub desk: Desk,
 }
 
 impl Shared {
-    pub fn status(&self, gui: bool, busy: bool) -> Status {
+    pub fn status(&self, gui: bool, busy: bool, hidden: bool) -> Status {
         let mut s = self.status.lock();
         let mut copy = s.clone();
         if gui {
             *self.gui_seen.lock() = Some(Instant::now());
             self.gui_busy.store(busy, Relaxed);
+            self.gui_hidden.store(hidden, Relaxed);
             // O pedido de abertura vale para uma única leitura.
             s.open_page = None;
             return copy;
@@ -197,6 +231,16 @@ pub(crate) struct Engine {
     cast_kind: Option<(bool, bool, bool)>,
     #[cfg(target_os = "linux")]
     cast_pending: bool,
+    /// Tela da última autorização, para achá-la em uma imagem de todas.
+    #[cfg(target_os = "linux")]
+    cast_area: Option<Rect>,
+    overlay: Arc<Overlay>,
+    shots: Sender<ShotJob>,
+    /// Capturas de tela ainda não gravadas.
+    shooting: Arc<AtomicU32>,
+    selecting: Arc<shot::Selecting>,
+    /// Avisar quando o replay pedido estiver mesmo guardando.
+    announce_replay: bool,
     push_to_talk: bool,
     hotkeys: Hotkeys,
     /// Última ação pedida por cada atalho e as respostas ainda esperadas.
@@ -343,6 +387,10 @@ impl Engine {
         let tray_model = Model::default();
         let tray = Tray::start(tray_model.clone(), Arc::new(move |a| on_tray(a, true)));
 
+        let overlay = Arc::new(Overlay::start(session, |c| notify::send(&c.title, &c.body, c.group)));
+        let selecting = Arc::<shot::Selecting>::default();
+        let shots = spawn_shots(overlay.clone(), selecting.clone(), tx.clone());
+
         // Sobras de uma execução anterior: o cache pertence só ao aplicativo.
         let ring_dir = dirs.cache.join("replay");
         if ring_dir.is_dir() {
@@ -380,6 +428,13 @@ impl Engine {
             cast_kind: None,
             #[cfg(target_os = "linux")]
             cast_pending: false,
+            #[cfg(target_os = "linux")]
+            cast_area: None,
+            overlay,
+            shots,
+            shooting: Arc::default(),
+            selecting,
+            announce_replay: false,
             push_to_talk: false,
             hotkeys,
             outcomes: BTreeMap::new(),
@@ -441,26 +496,31 @@ impl Engine {
         // Primeiro as teclas: nenhuma pode ficar presa a um programa fechando.
         self.hotkeys.stop();
         let replay = std::mem::take(&mut self.want_replay);
+        // Uma seleção de área aberta não tem mais a quem responder.
+        self.selecting.cancel();
         self.stop_recording();
         self.publish();
         if self.shared.gui_open() {
             // Tempo para a interface ler o aviso e fechar.
             std::thread::sleep(Duration::from_millis(1200));
         }
-        let limit = Instant::now() + Duration::from_secs(180);
+        let began = Instant::now();
+        let within = |secs| began.elapsed() < Duration::from_secs(secs);
+        // Uma imagem pode estar esperando um diálogo do sistema sem resposta.
         while (self.recording.is_some() || self.finishing.load(Relaxed) > 0 || self.saving.load(Relaxed) > 0)
-            && Instant::now() < limit
+            && within(180)
+            || self.shooting.load(Relaxed) > 0 && within(5)
         {
             self.poll_recorders();
             while let Ok(m) = self.rx.try_recv() {
-                if let Msg::Media { .. } = m {
+                if let Msg::Media { .. } | Msg::Shot { .. } = m {
                     self.handle(m);
                 }
             }
             std::thread::sleep(Duration::from_millis(30));
         }
         while let Ok(m) = self.rx.try_recv() {
-            if let Msg::Media { .. } = m {
+            if let Msg::Media { .. } | Msg::Shot { .. } = m {
                 self.handle(m);
             }
         }
@@ -508,55 +568,100 @@ impl Engine {
     // ---- mensagens -------------------------------------------------------
 
     fn say(&mut self, text: impl Into<String>, error: bool) {
-        self.tell(text.into(), error, None);
+        self.tell(Notice::text(&text.into(), error));
     }
 
-    /// Aviso na interface e no sistema. Com um arquivo, oferece abri-lo.
-    fn tell(&mut self, text: String, error: bool, path: Option<PathBuf>) {
+    /// Aviso no programa e, conforme as preferências, sobre a tela ou pelo
+    /// sistema.
+    fn tell(&mut self, n: Notice) {
+        let (text, error) = (n.history(), n.error());
         if error {
             tracing::error!("{text}");
         } else {
             tracing::info!("{text}");
         }
-        let n = &self.settings.notifications;
-        if n.enabled && (n.during_games || self.game.is_none()) {
-            // Com duas linhas, a primeira é o título.
-            let (title, body) = text.split_once('\n').unwrap_or((rustclipper_core::APP_NAME, &text));
-            match path.clone() {
-                None => notify::send(title, body, n.sound),
-                Some(p) => {
-                    let tx = self.tx.clone();
-                    let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-                    let image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp");
-                    let open = if image { "notify.image" } else { "notify.open" };
-                    notify::ask(
-                        title,
-                        body,
-                        &[("open", tr(open)), ("folder", tr("notify.folder"))],
-                        true,
-                        n.sound,
-                        move |a| match a {
-                            "folder" => rustclipper_platform::reveal(&p),
-                            _ => {
-                                let c = Command::OpenGui { page: Some(format!("media:{}", p.display())) };
-                                let _ = tx.send(Msg::Command(c, crossbeam_channel::bounded(1).0));
-                            }
-                        },
-                    );
-                }
-            }
-        }
+        self.present(&n);
         self.event_seq += 1;
         self.events.push_back(Event {
             seq: self.event_seq,
             at: chrono::Utc::now().timestamp(),
             error,
             text,
-            path,
+            path: n.path,
         });
         while self.events.len() > 20 {
             self.events.pop_front();
         }
+    }
+
+    fn present(&self, n: &Notice) {
+        let s = &self.settings.notifications;
+        if !s.enabled {
+            return;
+        }
+        let all = monitors::list().unwrap_or_default();
+        let to = route(
+            s,
+            &Scene {
+                game: self.game.is_some(),
+                recording: self.recording.as_ref().is_some_and(|r| r.started && !r.finishing),
+                hidden: !self.shared.gui_open() || self.shared.gui_hidden.load(Relaxed),
+                captured: self.captured(&all),
+                monitors: &all,
+                overlay: self.overlay.support().ok(),
+                quiet: notify::quiet(),
+            },
+        );
+        tracing::debug!(?to, "destino do aviso");
+        let card = n.outside(s.hide_names);
+        if to == Route::Sound || (s.sound && to != Route::Inside) {
+            chime::play(s.volume as f32 / 100.0, n.error());
+        }
+        match to {
+            Route::Inside | Route::Sound => {}
+            Route::Overlay(monitor) => self.overlay.show(
+                card,
+                Look { corner: s.corner, seconds: s.seconds, opacity: s.opacity as f32 / 100.0, monitor },
+            ),
+            Route::System => match &n.path {
+                None => notify::send(&card.title, &card.body, card.group),
+                Some(p) => self.ask_to_open(&card.title, &card.body, p.clone()),
+            },
+        }
+    }
+
+    /// Aviso do sistema que oferece abrir o arquivo.
+    fn ask_to_open(&self, title: &str, body: &str, p: PathBuf) {
+        let tx = self.tx.clone();
+        let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        let image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp");
+        let open = if image { "notify.image" } else { "notify.open" };
+        notify::ask(title, body, &[("open", tr(open)), ("folder", tr("notify.folder"))], true, move |a| {
+            match a {
+                "folder" => rustclipper_platform::reveal(&p),
+                _ => {
+                    let c = Command::OpenGui { page: Some(format!("media:{}", p.display())) };
+                    let _ = tx.send(Msg::Command(c, crossbeam_channel::bounded(1).0));
+                }
+            }
+        });
+    }
+
+    /// Monitores que aparecem inteiros no que está sendo capturado.
+    fn captured(&self, all: &[monitors::Monitor]) -> Vec<String> {
+        let Some(a) = self.active.as_ref().filter(|_| !self.outputs.is_empty()) else { return vec![] };
+        if a.capture.mode == SourceMode::Window {
+            return vec![];
+        }
+        #[cfg(target_os = "linux")]
+        if self.session == Session::Wayland {
+            let streams = self.cast.iter().flat_map(|c| &c.streams).filter_map(|s| s.position);
+            let found: Vec<_> =
+                streams.filter_map(|p| all.iter().find(|m| (m.x, m.y) == p).map(|m| m.id.clone())).collect();
+            // Sem a posição, qualquer um deles pode ser o capturado.
+            return if found.is_empty() { all.iter().map(|m| m.id.clone()).collect() } else { found };
+        }
+        sources::chosen(a, all).unwrap_or_default().into_iter().map(|m| m.id).collect()
     }
 
     fn handle(&mut self, m: Msg) {
@@ -600,7 +705,10 @@ impl Engine {
                 self.pick = false;
                 match r {
                     Ok(c) => {
-                        self.save_token(c.token.as_deref());
+                        self.cast_area = c.streams.first().and_then(|s| {
+                            let ((x, y), (width, height)) = s.position.zip(s.size)?;
+                            Some(Rect { x, y, width, height })
+                        });
                         self.cast = Some(Arc::new(c));
                         self.cast_used = false;
                         self.phase = Phase::Starting;
@@ -611,7 +719,12 @@ impl Engine {
                     }
                 }
             }
-            Msg::Media { kind, game, result, note } => self.media_done(kind, &game, result, note),
+            Msg::Media { kind, game, result, notice } => self.media_done(kind, &game, result, notice),
+            Msg::Shot { game, result, open } => self.shot_done(&game, result, open),
+            Msg::Area(screen, area) => {
+                self.settings.screenshot.last_region = Some((screen, area));
+                self.persist();
+            }
         }
     }
 
@@ -633,7 +746,8 @@ impl Engine {
             "toggle_pause" => Command::PauseRecording(None),
             "save_replay" => Command::SaveReplay { seconds: None },
             "toggle_replay" => Command::SetReplay(None),
-            "screenshot" => Command::Screenshot,
+            "screenshot" => Command::Screenshot(Shot::default()),
+            "screenshot_region" => Command::Screenshot(Shot::region()),
             "toggle_microphone" => Command::SetMicrophone(None),
             "emergency_stop" => Command::EmergencyStop,
             "open" => Command::OpenGui { page: None },
@@ -652,14 +766,18 @@ impl Engine {
                 None => return,
             },
         };
+        // A captura de tela informa a própria falha.
+        let told = matches!(command, Command::Screenshot(_));
         match self.command(command, &reply) {
             None => {
                 self.waiting.retain(|(w, _)| w != a);
                 self.waiting.push((a.into(), answer));
             }
             Some(r) => {
-                if let Err(e) = &r {
-                    self.say(format!("{e:#}"), true);
+                if let Err(e) = &r
+                    && !told
+                {
+                    self.tell(Notice::failure(Icon::App, rustclipper_core::APP_NAME, e));
                 }
                 self.finished(a, r);
             }
@@ -701,8 +819,17 @@ impl Engine {
         let ok = Ok(Reply::Ok);
         Some(match c {
             Command::SetReplay(on) => {
-                self.want_replay = on.unwrap_or(!self.want_replay);
+                let was = self.want_replay;
+                self.want_replay = on.unwrap_or(!was);
                 self.unblock();
+                self.announce_replay = self.want_replay && !was;
+                if was && !self.want_replay {
+                    self.tell(Notice::new(Icon::Replay, Tone::Info, tr("event.replay_off"), ""));
+                } else if self.announce_replay && !self.replay_effective() {
+                    self.announce_replay = false;
+                    let (title, body) = (tr("event.replay_on"), tr("notice.replay_waiting"));
+                    self.tell(Notice::new(Icon::Replay, Tone::Info, title, body));
+                }
                 if !self.want_replay {
                     self.phase = if self.outputs.is_empty() { Phase::Idle } else { self.phase.clone() };
                 }
@@ -724,16 +851,29 @@ impl Engine {
             }
             Command::ToggleRecording => self.start_recording().map(|()| Reply::Ok),
             Command::PauseRecording(p) => self.pause(p).map(|()| Reply::Ok),
-            Command::Screenshot => {
-                self.screenshot(reply.clone());
-                return None;
+            Command::Screenshot(shot) => match self.screenshot(shot, reply) {
+                Ok(()) => return None,
+                Err(e) => {
+                    self.tell(Notice::failure(Icon::Shot, tr("event.shot_failed"), &e).grouped("shot"));
+                    Err(e)
+                }
+            },
+            Command::TestNotice => {
+                self.present(&Notice::new(
+                    Icon::App,
+                    Tone::Success,
+                    tr("notice.test"),
+                    tr("notice.test_body"),
+                ));
+                ok
             }
             Command::SetMicrophone(on) => {
                 let on = on.unwrap_or(!self.settings.audio.microphone.enabled);
                 self.settings.audio.microphone.enabled = on;
                 self.apply_mix();
                 self.persist();
-                self.say(tr(if on { "event.mic_on" } else { "event.mic_off" }), false);
+                let title = tr(if on { "event.mic_on" } else { "event.mic_off" });
+                self.tell(Notice::new(Icon::Microphone, Tone::Info, title, ""));
                 ok
             }
             Command::SetVolume { key, volume, live } => {
@@ -795,8 +935,10 @@ impl Engine {
                     spawn("recover", move || {
                         let _g = g;
                         let result = recording::recover(&e, &j);
-                        let note = Some(tr("event.recovered").to_string());
-                        let _ = t.send(Msg::Media { kind: MediaKind::Recording, game: e.game, result, note });
+                        let notice =
+                            Some(Notice::new(Icon::Record, Tone::Success, tr("event.recovered"), ""));
+                        let _ =
+                            t.send(Msg::Media { kind: MediaKind::Recording, game: e.game, result, notice });
                     });
                     ok
                 }
@@ -1002,6 +1144,14 @@ impl Engine {
             }
         }
         self.sync_rings(&wanted);
+        if std::mem::take(&mut self.announce_replay) {
+            // Só depois de a captura entregar o primeiro frame.
+            self.announce_replay = self.outputs.is_empty();
+            if !self.announce_replay {
+                let kept = tr_with("notice.replay_keeping", &[("duration", &spoken(wanted.replay.seconds))]);
+                self.tell(Notice::new(Icon::Replay, Tone::Success, tr("event.replay_on"), kept));
+            }
+        }
         if !self.outputs.is_empty() || self.blocked || Instant::now() < self.backoff.next {
             return;
         }
@@ -1161,16 +1311,6 @@ impl Engine {
         self.dirs.state.join("portal-token")
     }
 
-    #[cfg(target_os = "linux")]
-    fn save_token(&self, token: Option<&str>) {
-        use std::os::unix::fs::PermissionsExt;
-        let p = self.token_file();
-        let Some(t) = token else { return };
-        if settings::write_atomic(&p, t.as_bytes()).is_ok() {
-            let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
-        }
-    }
-
     /// Garante a autorização do portal; `false` enquanto espera o usuário.
     #[cfg(target_os = "linux")]
     fn ready_cast(&mut self, s: &Settings) -> bool {
@@ -1185,14 +1325,12 @@ impl Engine {
         }
         self.cast = None;
         // O token guardado vale para o mesmo tipo de escolha feita antes.
-        let first = self.cast_kind.is_none();
-        let token =
-            std::fs::read_to_string(self.token_file()).ok().filter(|_| first || self.cast_kind == Some(kind));
+        let restore = self.cast_kind.is_none_or(|k| k == kind);
         self.cast_kind = Some(kind);
         self.cast_pending = true;
-        let tx = self.tx.clone();
+        let (tx, file) = (self.tx.clone(), self.token_file());
         spawn("portal-request", move || {
-            let _ = tx.send(Msg::Cast(rustclipper_platform::portal::request(kind.0, kind.1, kind.2, token)));
+            let _ = tx.send(Msg::Cast(shot::authorize(&file, kind, restore)));
         });
         false
     }
@@ -1325,17 +1463,19 @@ impl Engine {
                         Ok((p, _)) => paths.push(p.display().to_string()),
                         Err(e) => error = Some(anyhow!("{e:#}")),
                     }
-                    let note = result.as_ref().ok().map(|(_, i)| {
-                        let secs = (i.duration as f64 / 1e9).round() as i64;
-                        let d = rustclipper_core::estimate::short(secs as u32);
+                    let notice = result.as_ref().ok().map(|(_, i)| {
+                        let secs = (i.duration as f64 / 1e9).round() as u32;
                         // Histórico menor que o pedido é informado, não é erro.
-                        let short = secs + 1 < job.wanted as i64;
-                        tr_with(
-                            if short { "event.replay_short" } else { "event.replay_saved" },
-                            &[("duration", &d), ("game", &ctx.game)],
-                        )
+                        let short = secs + 1 < job.wanted;
+                        let body = tr_with(
+                            if short { "notice.replay_short" } else { "notice.replay" },
+                            &[("duration", &spoken(secs.max(1)))],
+                        );
+                        let n = Notice::new(Icon::Replay, Tone::Success, tr("event.replay_saved"), body);
+                        if game == DESKTOP { n } else { n.named(&game) }
                     });
-                    let _ = tx.send(Msg::Media { kind: MediaKind::Replay, game: game.clone(), result, note });
+                    let _ =
+                        tx.send(Msg::Media { kind: MediaKind::Replay, game: game.clone(), result, notice });
                 }
             }
             let _ = reply.send(match error {
@@ -1425,7 +1565,10 @@ impl Engine {
             let secs = s.recording.stop_after_secs;
             r.stop_at = (secs > 0).then(|| Instant::now() + Duration::from_secs(secs as u64));
         }
-        self.say(tr("event.recording_started"), false);
+        let o = self.outputs.first().map(|o| (o.status.width, o.status.height)).unwrap_or_default();
+        let fps = self.active.as_ref().map_or(s.video.fps, |a| a.video.fps);
+        let body = dimensions(o, &tr_with("notice.fps", &[("fps", &fps.to_string())]));
+        self.tell(Notice::new(Icon::Record, Tone::Success, tr("event.recording_started"), body));
         Ok(())
     }
 
@@ -1491,7 +1634,7 @@ impl Engine {
             self.finalize(part);
         }
         for f in failures {
-            self.say(tr_with("event.recording_failed", &[("error", &f)]), true);
+            self.tell(Notice::failure(Icon::Record, tr("event.recording_failed"), &anyhow!(f)));
         }
         if over {
             self.recording = None;
@@ -1508,12 +1651,13 @@ impl Engine {
         spawn("finalize", move || {
             let _g = g;
             let result = recording::finalize(&e, &j);
-            let note = result.as_ref().ok().map(|(p, i)| {
-                let d = rustclipper_core::estimate::clock(i.duration as f64 / 1e9);
-                let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                tr_with("event.recording_saved", &[("duration", &d), ("name", &name)])
+            let notice = result.as_ref().ok().map(|(p, i)| {
+                let secs = (i.duration as f64 / 1e9).round() as u32;
+                let body = tr_with("notice.duration", &[("duration", &spoken(secs))]);
+                Notice::new(Icon::Record, Tone::Success, tr("event.recording_saved"), body)
+                    .named(p.file_name().unwrap_or_default().to_string_lossy())
             });
-            let _ = tx.send(Msg::Media { kind: MediaKind::Recording, game: e.game, result, note });
+            let _ = tx.send(Msg::Media { kind: MediaKind::Recording, game: e.game, result, notice });
         });
     }
 
@@ -1522,25 +1666,83 @@ impl Engine {
         kind: MediaKind,
         game: &str,
         result: Result<(PathBuf, MediaInfo)>,
-        note: Option<String>,
+        notice: Option<Notice>,
     ) {
         match result {
             Ok((path, info)) => {
-                self.media_revision += 1;
-                let added = Library::open(&self.dirs.database(), &self.dirs.thumbnails()).and_then(|l| {
-                    l.add(&path, kind, game, &info)?;
-                    self.clean(&l)
-                });
-                if let Err(e) = added {
-                    // O arquivo existe; a galeria o encontra ao reindexar.
-                    tracing::error!("biblioteca: {e:#}");
-                }
-                if let Some(n) = note {
-                    self.tell(n, false, Some(path));
+                let indexed = self.index(kind, game, &path, &info);
+                if let Some(n) = notice {
+                    self.tell_saved(n, path, indexed);
                 }
             }
-            Err(e) => self.say(format!("{e:#}"), true),
+            Err(e) => {
+                tracing::error!("salvando {kind:?}: {e:#}");
+                let (icon, title) = match kind {
+                    MediaKind::Replay => (Icon::Replay, "event.replay_failed"),
+                    _ => (Icon::Record, "event.recording_failed"),
+                };
+                self.tell(Notice::failure(icon, tr(title), &e));
+            }
         }
+    }
+
+    /// Põe um arquivo pronto na biblioteca. Sem isso ele continua existindo, e
+    /// a galeria o encontra ao procurar arquivos novos.
+    fn index(&mut self, kind: MediaKind, game: &str, path: &Path, info: &MediaInfo) -> bool {
+        self.media_revision += 1;
+        let l = Library::open(&self.dirs.database(), &self.dirs.thumbnails());
+        let added = l.and_then(|l| l.add(path, kind, game, info).map(|_| l));
+        match added {
+            Ok(l) => {
+                if let Err(e) = self.clean(&l) {
+                    tracing::error!("limpeza automática: {e:#}");
+                }
+                true
+            }
+            Err(e) => {
+                tracing::error!("biblioteca: {e:#}");
+                false
+            }
+        }
+    }
+
+    /// Aviso de um arquivo salvo, que também diz se ele não entrou na galeria.
+    fn tell_saved(&mut self, mut n: Notice, path: PathBuf, indexed: bool) {
+        if !indexed {
+            (n.card.tone, n.card.body) = (Tone::Warning, tr("notice.not_indexed").into());
+        }
+        n.path = Some(path);
+        self.tell(n);
+    }
+
+    fn shot_done(&mut self, game: &str, result: Result<Taken>, open: bool) {
+        let t = match result {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::error!("captura de tela: {e:#}");
+                self.tell(Notice::failure(Icon::Shot, tr("event.shot_failed"), &e).grouped("shot"));
+                return;
+            }
+        };
+        let icon = if t.region { Icon::Region } else { Icon::Shot };
+        let Some((path, info)) = t.file else {
+            let n = Notice::new(Icon::Copy, Tone::Success, tr("event.shot_copied"), tr("notice.copied"));
+            self.tell(n.grouped("shot"));
+            return;
+        };
+        let indexed = self.index(MediaKind::Screenshot, game, &path, &info);
+        let ext = path.extension().unwrap_or_default().to_string_lossy().to_uppercase();
+        let title = tr(if t.region { "event.shot_region" } else { "event.screenshot" });
+        let mut n = Notice::new(icon, Tone::Success, title, dimensions(t.size, &ext)).grouped("shot");
+        if let Some(e) = t.warning {
+            tracing::warn!("copiando a imagem: {e}");
+            (n.card.tone, n.card.body) = (Tone::Warning, tr("notice.not_copied").into());
+        }
+        if open {
+            let page = Some(format!("media:{}", path.display()));
+            let _ = self.command(Command::OpenGui { page }, &crossbeam_channel::bounded(1).0);
+        }
+        self.tell_saved(n, path, indexed);
     }
 
     fn clean(&self, l: &Library) -> Result<()> {
@@ -1557,22 +1759,62 @@ impl Engine {
 
     // ---- screenshot ------------------------------------------------------
 
-    fn screenshot(&mut self, reply: Sender<Reply>) {
+    fn screenshot(&mut self, shot: Shot, reply: &Sender<Reply>) -> Result<()> {
+        // Com a seleção aberta, a imagem seria a da própria seleção.
+        if self.selecting.is_open() {
+            bail!(tr("error.region_open"));
+        }
         let s = self.effective();
         let game = self.game_name();
-        let dir = self.destination(MediaKind::Screenshot, &game);
-        let ctx = self.name_context(MediaKind::Screenshot, &game, None);
-        let template = self.settings.storage.template.clone();
-        let (tx, session) = (self.tx.clone(), self.session);
-        spawn("screenshot", move || {
-            let result = take_screenshot(&s, session, &dir, &template, &ctx);
-            let _ = reply.send(match &result {
-                Ok((p, _)) => Reply::Text(p.display().to_string()),
-                Err(e) => Reply::Error(format!("{e:#}")),
-            });
-            let note = Some(tr("event.screenshot").to_string());
-            let _ = tx.send(Msg::Media { kind: MediaKind::Screenshot, game, result, note });
+        #[cfg(target_os = "linux")]
+        if self.outputs.is_empty() && self.cast.is_some() {
+            // Cada pipeline usa a própria conexão do portal.
+            self.fresh_cast();
+            self.cast_used = true;
+        }
+        let ways = shot::ways(
+            &shot,
+            shot::Situation {
+                settings: &s,
+                session: self.session,
+                active: self.active.as_ref(),
+                outputs: self
+                    .outputs
+                    .iter()
+                    .map(|o| (o.status.label.clone(), o.capture.shot.clone()))
+                    .collect(),
+                #[cfg(target_os = "linux")]
+                cast: self.cast.clone(),
+                #[cfg(target_os = "linux")]
+                token: self.token_file(),
+                #[cfg(target_os = "linux")]
+                last: self.cast_area,
+            },
+        )?;
+        let p = &s.screenshot;
+        let region = (shot.area == ShotArea::Region).then(|| RegionJob {
+            confirm: p.region_confirm,
+            last: p.remember_region.then(|| p.last_region.clone()),
+            session: self.session,
         });
+        let job = ShotJob {
+            ways,
+            cursor: p.cursor,
+            target: shot::Target {
+                dir: self.destination(MediaKind::Screenshot, &game),
+                template: self.settings.storage.template.clone(),
+                ctx: self.name_context(MediaKind::Screenshot, &game, None),
+                format: p.format,
+                quality: p.quality,
+                output: p.output,
+            },
+            game,
+            open: p.open_after,
+            region,
+            reply: reply.clone(),
+            _count: CountGuard::new(&self.shooting),
+        };
+        self.shots.try_send(job).map_err(|_| anyhow!(tr("error.shot_busy")))
     }
 
     // ---- periódico -------------------------------------------------------
@@ -1586,7 +1828,7 @@ impl Engine {
             if !r.started && !self.outputs.is_empty() && now >= r.begin_at {
                 if let Err(e) = self.begin_recorders() {
                     self.recording = None;
-                    self.say(tr_with("event.recording_failed", &[("error", &format!("{e:#}"))]), true);
+                    self.tell(Notice::failure(Icon::Record, tr("event.recording_failed"), &e));
                 }
             } else if r.stop_at.is_some_and(|t| now >= t) {
                 self.stop_recording();
@@ -1644,7 +1886,6 @@ impl Engine {
             tr("update.new"),
             &tr_with("update.new_text", &[("version", version)]),
             &[("details", tr("update.see")), ("install", tr("update.now")), ("later", tr("update.later"))],
-            false,
             false,
             move |a| {
                 let c = match a {
@@ -1796,6 +2037,8 @@ impl Engine {
             quitting: self.quit,
             events: self.events.iter().cloned().collect(),
             updates: self.updater.view(),
+            overlay_error: self.overlay.support().err().map(String::from),
+            overlay_hidden: self.overlay.support().is_ok_and(|s| s.hidden_from_capture),
             ..Default::default()
         };
         let mut available = i64::MAX;
@@ -1872,6 +2115,7 @@ impl Engine {
         }
         items.extend([
             ("screenshot", "tray.screenshot"),
+            ("screenshot_region", "tray.screenshot_region"),
             ("toggle_microphone", if s.microphone { "tray.mic_off" } else { "tray.mic_on" }),
             ("", ""),
             ("open_gallery", "tray.gallery"),
@@ -2002,35 +2246,91 @@ fn hotkey_config(s: &Settings) -> hotkeys::Config {
     hotkeys::Config { bindings: s.hotkeys.clone(), options: s.hotkey_options.clone() }
 }
 
-fn take_screenshot(
-    s: &Settings,
-    session: Session,
-    dir: &Path,
-    template: &str,
-    ctx: &NameContext,
-) -> Result<(PathBuf, MediaInfo)> {
-    let f = s.screenshot.format;
-    let out = naming::reserve(dir, template, ctx, f.ext())
-        .with_context(|| format!("criando arquivo em {}", dir.display()))?;
-    let shoot = || -> Result<()> {
-        #[cfg(target_os = "linux")]
-        if session == Session::Wayland {
-            // O portal decide o que aparece; o arquivo temporário dele é
-            // convertido para o formato escolhido.
-            let raw = rustclipper_platform::portal::screenshot()?;
-            let frame = rustclipper_media::frames::Grabber::open(&raw, 0)?.at(0, false);
-            let _ = std::fs::remove_file(&raw);
-            return screenshot::save_frame(&frame?, f, s.screenshot.quality, &out);
+/// Duas threads fixas: uma obtém as imagens em ordem, a outra grava. Assim uma
+/// sequência rápida não espera a compressão da anterior nem cria threads.
+fn spawn_shots(overlay: Arc<Overlay>, selecting: Arc<shot::Selecting>, tx: Sender<Msg>) -> Sender<ShotJob> {
+    let (jobs, queue) = crossbeam_channel::bounded::<ShotJob>(32);
+    // Poucas imagens inteiras na memória; as seguintes esperam.
+    let (ready, frames) = crossbeam_channel::bounded::<(ShotJob, Frame)>(3);
+    let done = tx.clone();
+    spawn("shot-save", move || {
+        let mut clipboard = shot::Clipboard::default();
+        for (job, frame) in &frames {
+            let result = shot::deliver(&frame, &job.target, job.region.is_some(), &mut clipboard);
+            drop(frame);
+            finish_shot(job, result, &done);
+            // Cada imagem ocupa dezenas de MiB, que não devem ficar retidos.
+            if frames.is_empty() {
+                rustclipper_platform::release_unused_memory();
+            }
         }
-        let source = sources::still(s, session)?;
-        screenshot::capture(&source, s.screenshot.cursor, f, s.screenshot.quality, &out)
+    });
+    spawn("shot", move || {
+        for mut job in queue {
+            // O aviso da captura anterior não pode sair na próxima.
+            let skip = if overlay.clear() { 2 } else { 0 };
+            let result = shot::grab(&job.ways, job.cursor, skip).and_then(|f| match &job.region {
+                None => Ok(Some(f)),
+                Some(r) => select(f, r, &mut job.target.output, &selecting, &tx),
+            });
+            match result {
+                Ok(Some(frame)) => {
+                    let _ = ready.send((job, frame));
+                }
+                // Cancelada: nada é salvo nem avisado.
+                Ok(None) => {
+                    let _ = job.reply.send(Reply::Ok);
+                }
+                Err(e) => finish_shot(job, Err(e), &tx),
+            }
+        }
+    });
+    jobs
+}
+
+fn finish_shot(job: ShotJob, result: Result<Taken>, tx: &Sender<Msg>) {
+    let _ = job.reply.send(match &result {
+        Ok(Taken { file: Some((p, _)), .. }) => Reply::Text(p.display().to_string()),
+        Ok(_) => Reply::Text(tr("notice.copied").into()),
+        Err(e) => Reply::Error(format!("{}: {}", tr("event.shot_failed"), reason(e))),
+    });
+    let _ = tx.send(Msg::Shot { game: job.game.clone(), result, open: job.open });
+}
+
+/// Mostra a imagem congelada e recorta a área escolhida da imagem original.
+fn select(
+    frame: Frame,
+    job: &RegionJob,
+    output: &mut ShotOutput,
+    selecting: &shot::Selecting,
+    tx: &Sender<Msg>,
+) -> Result<Option<Frame>> {
+    let all = monitors::list().unwrap_or_default();
+    let size = (frame.width, frame.height);
+    let screen = format!("{}x{}", size.0, size.1);
+    let desktop = monitors::bounds(all.iter().map(monitors::Monitor::rect));
+    let pick = shot::Pick {
+        width: size.0,
+        height: size.1,
+        // O Wayland não deixa posicionar janelas.
+        place: desktop.filter(|d| job.session != Session::Wayland && (d.width, d.height) == size),
+        screens: shot::screens(&all, size),
+        initial: job.last.clone().flatten().filter(|l| l.0 == screen).map(|l| l.1),
+        confirm: job.confirm,
     };
-    let result =
-        shoot().and_then(|()| rustclipper_media::info::read(&out).context("a imagem gerada é inválida"));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&out);
+    let Picked::Area { rect, copy, save } = selecting.choose(&pick, &frame.rgba)? else { return Ok(None) };
+    *output = match (save, copy) {
+        (true, true) => ShotOutput::SaveAndCopy,
+        (false, true) => ShotOutput::Copy,
+        (true, false) => ShotOutput::Save,
+        // A confirmação comum segue a preferência.
+        (false, false) => *output,
+    };
+    let part = frame.crop(rect).filter(|p| p.width > 1 && p.height > 1).context(tr("error.region_gone"))?;
+    if job.last.is_some() {
+        let _ = tx.send(Msg::Area(screen, rect));
     }
-    Ok((out, result?))
+    Ok(Some(part))
 }
 
 fn spawn_game_detector(shared: Arc<Shared>, tx: Sender<Msg>, settings: PathBuf) {

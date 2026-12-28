@@ -6,9 +6,11 @@ use crate::thumbs::Thumbs;
 use anyhow::Result;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use eframe::egui::{self, *};
+use parking_lot::Mutex;
 use rustclipper_core::dirs::AppDirs;
 use rustclipper_core::i18n::{self, tr, tr_dyn, tr_with};
 use rustclipper_core::level::Ballistics;
+use rustclipper_core::naming::MediaKind;
 use rustclipper_core::settings::Settings;
 use rustclipper_engine::protocol::{Command, Interrupted, RecordingState, Status};
 use rustclipper_library::{Item, Library};
@@ -18,7 +20,8 @@ use rustclipper_platform::icon;
 use rustclipper_platform::monitors::Monitor;
 use rustclipper_platform::windows_list::Window;
 use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -67,7 +70,8 @@ impl Page {
         match self {
             Self::Record | Self::Replay | Self::Audio | Self::Video | Self::Hotkeys => Area::Capture,
             Self::Games => Area::Games,
-            Self::Gallery | Self::Player | Self::Editor => Area::Gallery,
+            Self::Gallery | Self::Player => Area::Gallery,
+            Self::Editor => Area::Editor,
             Self::Performance => Area::Performance,
             Self::Settings | Self::Updates | Self::Diagnostics | Self::About => Area::Settings,
         }
@@ -83,7 +87,8 @@ impl Page {
             Self::Video => "video",
             Self::Hotkeys => "hotkeys",
             Self::Games => "games",
-            Self::Gallery | Self::Player | Self::Editor => "gallery",
+            Self::Gallery | Self::Player => "gallery",
+            Self::Editor => "editor",
             Self::Performance => "performance",
             Self::Settings | Self::Updates | Self::Diagnostics | Self::About => return None,
         })
@@ -95,6 +100,7 @@ pub enum Area {
     Capture,
     Games,
     Gallery,
+    Editor,
     Performance,
     Settings,
 }
@@ -106,6 +112,8 @@ pub enum Category {
     General,
     Appearance,
     Storage,
+    Screenshots,
+    Gallery,
     Hotkeys,
     Devices,
     Notifications,
@@ -116,6 +124,40 @@ pub enum Category {
 pub struct Level {
     pub sides: [Ballistics; 2],
     pub connected: bool,
+}
+
+/// Arquivos em uso por uma exportação.
+#[derive(Clone, Default)]
+pub struct Holds(Arc<Mutex<Vec<PathBuf>>>);
+
+/// Solta o arquivo quando a operação termina.
+pub struct Hold(Holds, PathBuf);
+
+impl Holds {
+    pub fn hold(&self, p: &Path) -> Hold {
+        self.0.lock().push(p.into());
+        Hold(self.clone(), p.into())
+    }
+    pub fn holds(&self, p: &Path) -> bool {
+        self.0.lock().iter().any(|h| h == p)
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut all = self.0.0.lock();
+        if let Some(i) = all.iter().position(|p| *p == self.1) {
+            all.swap_remove(i);
+        }
+    }
+}
+
+/// Vídeo pedido ao editor. O número distingue pedidos repetidos do mesmo
+/// arquivo, como tentar de novo depois de uma falha.
+#[derive(Clone)]
+pub struct EditRequest {
+    pub item: Item,
+    pub serial: u64,
 }
 
 struct Toast {
@@ -158,8 +200,14 @@ pub struct Core {
     /// Muda sempre que a galeria precisa ser relida.
     pub library_revision: u64,
     pub thumbs: Thumbs,
-    /// Item aberto no player ou no editor.
+    /// Item aberto no player.
     pub open: Option<Item>,
+    /// Último pedido de edição. O editor decide quando atendê-lo.
+    pub edit: Option<EditRequest>,
+    edits: u64,
+    /// Vídeo aberto no editor com mudanças ainda não exportadas.
+    pub unsaved: Option<PathBuf>,
+    pub exporting: Holds,
     toasts: VecDeque<Toast>,
     seen_event: Option<u64>,
     logo: Option<TextureHandle>,
@@ -183,8 +231,22 @@ type Done = Result<Option<String>>;
 impl Core {
     pub fn new(dirs: AppDirs, settings: Settings, ctx: Context) -> Result<Self> {
         i18n::set_language(settings.interface.language);
-        let library = Library::open(&dirs.database(), &dirs.thumbnails())?;
         let backend = Backend::new(dirs.clone(), ctx.clone());
+        Self::with(dirs, settings, ctx, backend)
+    }
+
+    /// Sem processo de captura, para os testes de interface.
+    #[cfg(test)]
+    pub fn offline(root: &Path, ctx: Context) -> Self {
+        let dirs = AppDirs::under(root);
+        dirs.create().unwrap();
+        let settings = Settings { first_run_done: true, ..Default::default() };
+        let backend = Backend::offline(dirs.clone(), ctx.clone());
+        Self::with(dirs, settings, ctx, backend).unwrap()
+    }
+
+    fn with(dirs: AppDirs, settings: Settings, ctx: Context, backend: Backend) -> Result<Self> {
+        let library = Library::open(&dirs.database(), &dirs.thumbnails())?;
         Ok(Self {
             thumbs: Thumbs::new(dirs.clone(), ctx.clone()),
             backend,
@@ -213,6 +275,10 @@ impl Core {
             library,
             library_revision: 1,
             open: None,
+            edit: None,
+            edits: 0,
+            unsaved: None,
+            exporting: Holds::default(),
             toasts: VecDeque::new(),
             seen_event: None,
             logo: None,
@@ -322,6 +388,8 @@ impl Core {
         }
         if s.media_revision != self.status.media_revision {
             self.library_revision += 1;
+            // Um arquivo que não pôde ser lido antes pode estar pronto agora.
+            self.thumbs.retry_failed();
         }
         if s.interrupted != self.status.interrupted {
             self.backend.send(Command::Interrupted);
@@ -460,12 +528,12 @@ impl Core {
                                 theme::glyph(ui, mark, 16.0, color);
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 2.0;
-                                    let (title, body) = t.text.split_once('\n').unwrap_or(("", &t.text));
-                                    if !title.is_empty() {
-                                        let title = theme::bold(title, theme::size::BODY);
-                                        ui.add(Label::new(title).selectable(false));
+                                    let (title, body) = t.text.split_once('\n').unwrap_or((&t.text, ""));
+                                    let title = theme::bold(title, theme::size::BODY);
+                                    ui.add(Label::new(title).wrap().selectable(false));
+                                    if !body.is_empty() {
+                                        ui.add(Label::new(body).wrap().selectable(false));
                                     }
-                                    ui.add(Label::new(body).wrap().selectable(false));
                                 });
                             });
                             if let Some(p) = &t.path {
@@ -583,6 +651,46 @@ impl Core {
             }
             _ => self.open_path(path),
         }
+    }
+
+    /// Pede a edição de um vídeo, de qualquer lugar da interface.
+    pub fn open_editor(&mut self, item: Item) {
+        self.edits += 1;
+        self.edit = Some(EditRequest { item, serial: self.edits });
+        self.page = Page::Editor;
+    }
+
+    /// Edita um arquivo qualquer do computador, esteja ou não na biblioteca.
+    pub fn open_editor_file(&mut self, path: &Path) {
+        let item = match self.library.by_path(path) {
+            Ok(Some(i)) => i,
+            _ => Item {
+                id: 0,
+                path: path.into(),
+                kind: MediaKind::Recording,
+                game: rustclipper_core::naming::DESKTOP.into(),
+                created: 0,
+                duration: 0,
+                codec: String::new(),
+                width: 0,
+                height: 0,
+                fps: 0.0,
+                size: std::fs::metadata(path).map_or(0, |m| m.len()),
+                favorite: false,
+                protected: false,
+            },
+        };
+        self.open_editor(item);
+    }
+
+    /// Descartar o que está no editor perderia edições deste arquivo.
+    pub fn is_unsaved(&self, path: &Path) -> bool {
+        self.unsaved.as_deref() == Some(path)
+    }
+
+    /// Uma gravação ou um replay ainda está sendo escrito.
+    pub fn finalizing(&self) -> bool {
+        self.status.recording == RecordingState::Finishing || self.status.saving > 0
     }
 
     /// Comando de gravação. Enquanto o motor não confirma a mudança, outro

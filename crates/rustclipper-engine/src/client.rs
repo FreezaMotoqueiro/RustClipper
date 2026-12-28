@@ -46,16 +46,17 @@ impl Client {
     }
 
     pub fn status(&mut self) -> Result<Status> {
-        self.query(false, false)
+        self.query(false, false, false)
     }
 
-    /// Consulta da interface: avisa que ela está aberta e se está exportando.
-    pub fn gui_status(&mut self, busy: bool) -> Result<Status> {
-        self.query(true, busy)
+    /// Consulta da interface: avisa que ela está aberta, se está exportando e
+    /// se está minimizada.
+    pub fn gui_status(&mut self, busy: bool, hidden: bool) -> Result<Status> {
+        self.query(true, busy, hidden)
     }
 
-    fn query(&mut self, gui: bool, busy: bool) -> Result<Status> {
-        match self.call(&Command::Status { gui, busy })?.0 {
+    fn query(&mut self, gui: bool, busy: bool, hidden: bool) -> Result<Status> {
+        match self.call(&Command::Status { gui, busy, hidden })?.0 {
             Reply::Status(s) => Ok(*s),
             _ => bail!("resposta inesperada"),
         }

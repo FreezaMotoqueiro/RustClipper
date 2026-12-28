@@ -16,8 +16,8 @@ nem em um computador físico.
 | Teste | Local |
 |---|---|
 | Formatação e clippy sem avisos | passou |
-| Unidade: atualizador 52, core 36, plataforma 25, interface 16, publicação (`xtask`) 14, mídia 12, motor 8, biblioteca 5, aplicativo 1 | 169 de 169 |
-| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia, prévia sem perda na captura, medidores com sinal conhecido, codificador lento sem acumular atraso | 11 de 11 |
+| Unidade: atualizador 52, core 38, interface 34, plataforma 31, mídia 18, motor 17, publicação (`xtask`) 14, biblioteca 8, aplicativo 1 | 213 de 213 |
+| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia, prévia e imagem sem perda na captura, medidores com sinal conhecido, codificador lento sem acumular atraso | 12 de 12 |
 
 ## Ponta a ponta no Linux
 
@@ -26,10 +26,28 @@ cor de pontos conhecidos.
 
 | Script | O que confere | Resultado local |
 |---|---|---|
-| `scripts/e2e.sh` | assistente obrigatório, instância única, replay com histórico parcial, gravação com replay e atalho global, pausa, imagem, queda e volta do áudio, `kill -9` e recuperação, encerramento com gravação ativa | passou |
-| `scripts/e2e-sources.sh` | monitor, três monitores separados, dois combinados com posição trocada, região, janela, monitor ausente não é trocado por outro | passou |
-| `scripts/e2e-wayland.sh` | portal, PipeWire, replay e gravação no sway | passou, com uma cópia do xdg-desktop-portal-wlr sem a exigência de GPU |
-| `scripts/e2e-plasma.py` | KWin 6.6.4 real sem monitor, com teclas reais: início antes do KWin, tecla presa, troca de combinação, mudança nas telas do KDE, KWin reiniciado, conflito, prioridade com o processo aberto, morto e travado, devolução da tecla | passou, em Ubuntu 26.04 |
+| `scripts/e2e.sh` | assistente obrigatório, instância única, replay com histórico parcial, gravação com replay e atalho global, pausa, imagem com e sem replay, dez imagens ao mesmo tempo, monitor inexistente, seleção de área com mouse e teclado e cancelamento, queda e volta do áudio, `kill -9` e recuperação, encerramento com gravação ativa | passou |
+| `scripts/e2e-sources.sh` | monitor, três monitores separados, dois combinados com posição trocada, região, janela, monitor ausente não é trocado por outro, imagem por monitor e de uma área que cruza três | passou |
+| `scripts/e2e-wayland.sh` | portal, PipeWire, replay e gravação no sway, aviso por cima da tela e ausente da imagem, imagem com e sem replay, seleção de área confirmada e cancelada, captura ligada de novo três vezes | passou, com uma cópia do xdg-desktop-portal-wlr sem a exigência de GPU |
+| `scripts/e2e-plasma.py` | KWin 6.6.4 real sem monitor, com teclas reais: início antes do KWin, tecla presa, troca de combinação, mudança nas telas do KDE, KWin reiniciado, conflito, prioridade com o processo aberto, morto e travado, devolução da tecla, aviso por cima da tela aceito | passou, em Ubuntu 26.04 |
+
+### Avisos, capturas e editor
+
+| O que, em X11 virtual | Resultado |
+|---|---|
+| Primeiro clique direito na galeria e **Editar** sem abrir vídeo antes | falhava no código antigo, passa no novo; teste automático |
+| Lista de gravações do editor, diálogos de lixeira e de exclusão permanente | conferido na tela, com arquivos descartáveis |
+| Aviso de gravação iniciada, imagem salva (com contador) e aviso de teste | conferido na tela |
+| `Avisos dentro da gravação`: mostrar, ocultar, só som e outro monitor, com um monitor só | só **mostrar** desenhou o aviso |
+| Aviso com a janela minimizada e outra em primeiro plano | apareceu, o foco não mudou e o clique chegou à janela de baixo |
+| Aviso de teste no KWin 5.27 sem monitor | apareceu no canto, em uma foto feita pelo próprio KWin |
+| Portal que não responde | a imagem desiste em 2 minutos e o programa fecha em 5 s; antes, esperava sem fim |
+| Método **Sistema** | uma chamada a `org.freedesktop.Notifications`; sem servidor real de notificações |
+| Copiar, salvar e copiar, JPEG e WebP | lidos de volta com `xclip` e ImageMagick |
+| Imagem sem replay | 10 a 23 ms para obter, 0,16 a 0,22 s até o arquivo |
+
+O silêncio das notificações no KDE Plasma foi confirmado no código-fonte dele, não em uma sessão
+Plasma. O som foi tocado em uma saída virtual e não foi ouvido.
 
 A interface da 0.2.1 foi conferida visualmente em X11 virtual: assistente, todas as páginas,
 galeria, player, editor, prévia de GIF e exportação precisa com recorte, cujo

@@ -306,7 +306,7 @@ pub fn list() -> anyhow::Result<Vec<Monitor>> {
                         && DisplayConfigGetDeviceInfo(&mut dst.header) == 0
                     {
                         let hdr = (DisplayConfigGetDeviceInfo(&mut color.header) == 0)
-                            .then(|| color.Anonymous.value & 0b10 != 0);
+                            .then_some(color.Anonymous.value & 0b10 != 0);
                         extra.push((wide(&src.viewGdiDeviceName), wide(&dst.monitorFriendlyDeviceName), hdr));
                     }
                 }

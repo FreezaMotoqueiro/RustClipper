@@ -7,6 +7,7 @@ use gst::prelude::*;
 use parking_lot::Mutex;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
 
@@ -80,6 +81,28 @@ impl Player {
             ended: false,
             fps: if fps > 0.0 { fps } else { 30.0 },
         })
+    }
+
+    /// Espera o primeiro frame. O erro vem com a origem e a descrição.
+    pub fn wait_ready(&self, limit: Duration) -> Result<(), Option<(gst::glib::Error, String)>> {
+        let bus = self.pipeline.bus().ok_or(None)?;
+        let until = Instant::now() + limit;
+        loop {
+            if let Some(m) = bus.pop_filtered(&[gst::MessageType::Error])
+                && let gst::MessageView::Error(e) = m.view()
+            {
+                return Err(Some((e.error(), crate::gstutil::describe_error(e))));
+            }
+            // `state` espera a transição de verdade; o limite curto só serve
+            // para perceber logo um erro.
+            let (r, _, _) = self.pipeline.state(gst::ClockTime::from_mseconds(50));
+            if matches!(r, Ok(s) if s != gst::StateChangeSuccess::Async) {
+                return Ok(());
+            }
+            if Instant::now() > until {
+                return Err(None);
+            }
+        }
     }
 
     /// Frame novo desde a última chamada.

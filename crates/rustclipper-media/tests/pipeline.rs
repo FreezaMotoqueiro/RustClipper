@@ -17,7 +17,7 @@ use rustclipper_media::recorder::{Limits, Recorder, RecorderEvent};
 use rustclipper_media::{clock_now, gif, info, replay_save};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn encoder(id: &str) -> Encoder {
     rustclipper_media::init().unwrap();
@@ -590,6 +590,34 @@ fn preview_never_slows_the_capture() {
     let p = newer(&slot, 0);
     assert_eq!((p.width, p.height), (100, 200), "recorte e proporção");
     assert!(live.failed().is_none());
+}
+
+/// Uma foto durante a captura vem inteira, na resolução da fonte, e não custa
+/// quadros à gravação.
+#[test]
+fn a_photo_never_disturbs_the_recording() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = spec(60);
+    let (w, h) = s.input.size().unwrap();
+    s.video.resolution = Some((w / 2, h / 2));
+    let (cap, _hub, rx) = start(dir.path(), &s, ReplayStorage::Ram);
+    assert_eq!((cap.width, cap.height), (w / 2, h / 2));
+    let before = cap.stats();
+    let began = Instant::now();
+    for skip in 0..10 {
+        let f = cap.shot.frame(skip % 3).unwrap();
+        assert_eq!((f.width, f.height), (w, h), "sem a redução do vídeo");
+        assert!(f.rgba.iter().skip(3).step_by(4).all(|a| *a == 255));
+        assert!(f.rgba.iter().step_by(4).any(|p| *p > 200), "tem imagem");
+    }
+    sleep(1000);
+    let (after, secs) = (cap.stats(), began.elapsed().as_secs_f64());
+    assert_eq!(after.lost, 0);
+    assert!((after.encoded - before.encoded) as f64 > secs * 60.0 * 0.85);
+    assert!(rx.try_recv().is_err(), "nenhuma falha");
+    let point = cap.shot.clone();
+    drop(cap);
+    assert!(point.frame(0).is_err(), "depois do fim, erro em vez de espera");
 }
 
 #[test]

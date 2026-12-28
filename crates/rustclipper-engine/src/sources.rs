@@ -111,7 +111,8 @@ pub fn chosen(s: &Settings, all: &[Monitor]) -> Result<Vec<Monitor>> {
     Ok(out)
 }
 
-fn monitor_source(session: Session, m: &Monitor, crop: Option<Rect>) -> Source {
+/// Um monitor do X11 ou do Windows, com recorte opcional relativo a ele.
+pub fn monitor(session: Session, m: &Monitor, crop: Option<Rect>) -> Source {
     match session {
         Session::Windows => Source::WinMonitor { handle: m.handle, crop, size: (m.width, m.height) },
         _ => {
@@ -239,7 +240,7 @@ pub fn inputs(
     Ok(match s.capture.mode {
         SourceMode::SeparateMonitors => picked
             .iter()
-            .map(|m| target(&m.id, m.id.clone(), Input::Single(monitor_source(session, m, None)), None))
+            .map(|m| target(&m.id, m.id.clone(), Input::Single(monitor(session, m, None)), None))
             .collect(),
         SourceMode::CombinedMonitors => {
             let items: Vec<_> = picked
@@ -249,58 +250,31 @@ pub fn inputs(
                     if let Some((x, y)) = s.capture.layout.get(&m.id) {
                         (r.x, r.y) = (*x, *y);
                     }
-                    (monitor_source(session, m, None), r)
+                    (monitor(session, m, None), r)
                 })
                 .collect();
             vec![target("main", "Monitors".into(), combine(items)?, None)]
         }
         SourceMode::Region => {
             let r = clamp_region(s.capture.region, first.width, first.height)?;
-            vec![target(
-                "main",
-                first.id.clone(),
-                Input::Single(monitor_source(session, first, Some(r))),
-                None,
-            )]
+            vec![target("main", first.id.clone(), Input::Single(monitor(session, first, Some(r))), None)]
         }
         _ => {
-            vec![target("main", first.id.clone(), Input::Single(monitor_source(session, first, None)), None)]
+            vec![target("main", first.id.clone(), Input::Single(monitor(session, first, None)), None)]
         }
     })
 }
 
-/// Fonte de uma captura de tela única (X11 e Windows).
-pub fn still(s: &Settings, session: Session) -> Result<Source> {
-    if session == Session::Headless {
-        bail!("nenhuma sessão gráfica encontrada");
-    }
-    if s.capture.mode == SourceMode::Window {
-        let id = s.capture.window.context("nenhuma janela escolhida")?;
-        let list = rustclipper_platform::windows_list::list()?;
-        let w = list.iter().find(|w| w.handle == id).context("a janela escolhida não está aberta")?;
-        return Ok(match session {
-            Session::Windows => Source::WinWindow { handle: id, size: (w.width, w.height) },
-            _ => Source::X11Window(id),
-        });
-    }
-    let picked = chosen(s, &monitors::list()?)?;
-    let m = picked.first().context("nenhum monitor detectado")?;
-    let crop = match s.capture.mode {
-        SourceMode::Region => Some(clamp_region(s.capture.region, m.width, m.height)?),
-        _ => None,
-    };
-    if s.capture.mode == SourceMode::CombinedMonitors && session == Session::X11 {
-        let b = monitors::bounds(picked.iter().map(Monitor::rect)).context("nenhum monitor")?;
-        return Ok(Source::X11Region(b));
-    }
-    Ok(monitor_source(session, m, crop))
+/// A área de trabalho inteira do X11.
+pub fn desktop(bounds: Rect) -> Source {
+    Source::X11Region(bounds)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn monitor(id: &str, x: i32, primary: bool) -> Monitor {
+    fn screen(id: &str, x: i32, primary: bool) -> Monitor {
         Monitor {
             id: id.into(),
             name: id.into(),
@@ -321,7 +295,7 @@ mod tests {
 
     #[test]
     fn never_switches_monitor_silently() {
-        let all = [monitor("A", 0, false), monitor("B", 1920, true)];
+        let all = [screen("A", 0, false), screen("B", 1920, true)];
         let mut s = Settings::default();
         assert_eq!(chosen(&s, &all).unwrap()[0].id, "B");
         s.capture.monitors = vec!["C".into()];

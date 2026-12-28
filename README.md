@@ -30,8 +30,9 @@ salva esse trecho quando você pede, depois que o momento aconteceu.
 - **Jogos** detectados (Steam, Proton, Wine e outros), com pastas e perfis
   próprios.
 - **Galeria, player e editor** com corte, recorte de quadro, exportação e GIF.
-- Capturas de tela, atalhos globais, bandeja, notificações, interface em
-  português e inglês.
+- **Capturas de tela** inteiras, por monitor ou de uma área, com ou sem replay.
+- **Avisos por cima da tela** que não tiram o foco do jogo.
+- Atalhos globais, bandeja, interface em português e inglês.
 
 Não há telemetria nem conta. A única conexão é a consulta de versões novas no
 GitHub, sem identificar você, e pode ser desligada.

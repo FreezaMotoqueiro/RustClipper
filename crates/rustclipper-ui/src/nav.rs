@@ -39,6 +39,7 @@ fn bar(ui: &mut Ui, core: &mut Core) {
         (Area::Capture, Page::Record, tr("nav.capture")),
         (Area::Games, Page::Games, tr("nav.games")),
         (Area::Gallery, Page::Gallery, tr("nav.gallery")),
+        (Area::Editor, Page::Editor, tr("nav.editor")),
         (Area::Performance, Page::Performance, tr("nav.performance")),
     ] {
         if theme::tab(ui, label, area == a, size::NAV, size::TOP_BAR).clicked() {

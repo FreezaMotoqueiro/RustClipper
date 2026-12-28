@@ -48,6 +48,8 @@ pub struct Backend {
     meters: Arc<Watch<(), Vec<ChannelMeter>>>,
     /// Sem foco, o estado é consultado com menos frequência.
     pub relaxed: Arc<AtomicBool>,
+    /// A janela está minimizada.
+    pub hidden: Arc<AtomicBool>,
     jobs: Arc<AtomicU32>,
 }
 
@@ -118,15 +120,35 @@ impl Backend {
         });
 
         let jobs = Arc::new(AtomicU32::new(0));
+        let hidden = Arc::new(AtomicBool::new(false));
         let (d, t, c, slow, j) = (dirs.clone(), tx.clone(), ctx.clone(), relaxed.clone(), jobs.clone());
-        spawn("status", move || poll_status(d, t, c, slow, j));
+        let h = hidden.clone();
+        spawn("status", move || poll_status(d, t, c, slow, h, j));
 
         let (d, c, w) = (dirs.clone(), ctx.clone(), preview.clone());
         spawn("preview", move || poll_preview(d, c, w));
         let (d, c, w) = (dirs.clone(), ctx.clone(), meters.clone());
         spawn("meters", move || poll_meters(d, c, w));
 
-        Self { dirs, ctx, queue, updates: tx, rx, preview, meters, relaxed, jobs }
+        Self { dirs, ctx, queue, updates: tx, rx, preview, meters, relaxed, hidden, jobs }
+    }
+
+    /// Sem threads nem processo de captura.
+    #[cfg(test)]
+    pub fn offline(dirs: AppDirs, ctx: Context) -> Self {
+        let (updates, rx) = unbounded();
+        Self {
+            dirs,
+            ctx,
+            queue: unbounded().0,
+            updates,
+            rx,
+            preview: Watch::new(),
+            meters: Watch::new(),
+            relaxed: Arc::default(),
+            hidden: Arc::default(),
+            jobs: Arc::default(),
+        }
     }
 
     pub fn job(&self) -> Working {
@@ -136,7 +158,7 @@ impl Backend {
 
     pub fn send(&self, c: Command) {
         // Salvar pode levar segundos e não pode segurar os demais comandos.
-        if matches!(c, Command::SaveReplay { .. } | Command::Screenshot) {
+        if matches!(c, Command::SaveReplay { .. } | Command::Screenshot(_)) {
             let (d, t, ctx) = (self.dirs.clone(), self.updates.clone(), self.ctx.clone());
             spawn("save", move || {
                 execute(&mut Client::new(d), &c, &t);
@@ -185,6 +207,11 @@ fn execute(client: &mut Client, cmd: &Command, tx: &Sender<Update>) {
             Reply::Text(t) if matches!(cmd, Command::UpdateNotes) => Update::Notes(t),
             _ => return,
         },
+        // O motor já avisa das falhas de uma captura de tela.
+        Err(e) if matches!(cmd, Command::Screenshot(_)) => {
+            tracing::warn!("{cmd:?}: {e:#}");
+            return;
+        }
         Err(e) => {
             tracing::warn!("{cmd:?}: {e:#}");
             Update::Failed { settings: matches!(cmd, Command::SetSettings(_)), text: format!("{e:#}") }
@@ -198,15 +225,18 @@ fn poll_status(
     tx: Sender<Update>,
     ctx: Context,
     relaxed: Arc<AtomicBool>,
+    hidden: Arc<AtomicBool>,
     jobs: Arc<AtomicU32>,
 ) {
+    let state = || (jobs.load(Relaxed) > 0, hidden.load(Relaxed));
     let mut client = Client::new(dirs);
     let mut last: Option<Status> = None;
     let mut offline = false;
     loop {
-        let r = client.gui_status(jobs.load(Relaxed) > 0).or_else(|_| -> Result<Status> {
+        let (busy, minimized) = state();
+        let r = client.gui_status(busy, minimized).or_else(|_| -> Result<Status> {
             client.ensure_running()?;
-            client.gui_status(jobs.load(Relaxed) > 0)
+            client.gui_status(busy, minimized)
         });
         match r {
             Ok(s) => {

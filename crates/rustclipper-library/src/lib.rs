@@ -178,6 +178,18 @@ fn is_partial(name: &str) -> bool {
     name.contains(".rcpart.")
 }
 
+/// Resultado de uma exclusão em lote.
+#[derive(Debug, Default)]
+pub struct Removal {
+    pub permanent: bool,
+    pub deleted: usize,
+    pub freed: u64,
+    pub protected: usize,
+    pub failed: Vec<(Option<Item>, String)>,
+    /// Algum arquivo saiu do disco e continua no índice; falta reindexar.
+    pub stale: bool,
+}
+
 impl Library {
     pub fn open(db_path: &Path, thumbs: &Path) -> Result<Self> {
         if let Some(d) = db_path.parent() {
@@ -366,20 +378,82 @@ impl Library {
         self.relocate(&item, &dir.join(item.path.file_name().context("nome")?))
     }
 
+    /// Aponta um item para o novo lugar de um arquivo movido ou renomeado por
+    /// fora, preservando favorito e proteção.
+    pub fn relink(&self, id: i64, path: &Path) -> Result<Item> {
+        let item = self.need(id)?;
+        anyhow::ensure!(path.is_file(), "{} não é um arquivo", path.display());
+        let tx = self.db.unchecked_transaction()?;
+        // A busca por arquivos novos pode ter criado outro registro para ele.
+        if let Some(other) = self.by_path(path)?.filter(|o| o.id != id) {
+            self.forget(other.id)?;
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        self.db
+            .execute("UPDATE media SET path=?2, name=?3 WHERE id=?1", params![item.id, text(path)?, name])?;
+        tx.commit()?;
+        self.need(id)
+    }
+
     /// Envia para a lixeira ou, se pedido, apaga de vez.
     pub fn delete(&self, id: i64, permanent: bool) -> Result<()> {
         let item = self.need(id)?;
         if item.protected {
             bail!("{} está protegido", item.file_name());
         }
-        if item.path.exists() {
-            if permanent {
-                std::fs::remove_file(&item.path)?;
-            } else {
-                trash::delete(&item.path).map_err(|e| anyhow::anyhow!("lixeira: {e}"))?;
+        self.remove(&item, permanent)?;
+        self.forget(id)
+    }
+
+    /// Só o arquivo. Um link simbólico é removido sem tocar no destino, e uma
+    /// pasta nunca é apagada.
+    fn remove(&self, item: &Item, permanent: bool) -> Result<()> {
+        let meta = match std::fs::symlink_metadata(&item.path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        if meta.is_dir() {
+            bail!("{} é uma pasta", item.path.display());
+        }
+        if permanent {
+            std::fs::remove_file(&item.path)?;
+        } else {
+            trash::delete(&item.path).map_err(|e| anyhow::anyhow!("lixeira: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// Exclui vários itens; a falha de um não impede os outros. O registro só
+    /// sai do índice depois do arquivo.
+    pub fn delete_all(&self, ids: &[i64], permanent: bool) -> Removal {
+        let mut out = Removal { permanent, ..Default::default() };
+        for &id in ids {
+            let item = match self.get(id) {
+                Ok(Some(i)) => i,
+                Ok(None) => continue,
+                Err(e) => {
+                    out.failed.push((None, format!("{e:#}")));
+                    continue;
+                }
+            };
+            if item.protected {
+                out.protected += 1;
+                continue;
+            }
+            if let Err(e) = self.remove(&item, permanent) {
+                tracing::warn!(path = %item.path.display(), permanent, "não excluído: {e:#}");
+                out.failed.push((Some(item), format!("{e:#}")));
+                continue;
+            }
+            out.deleted += 1;
+            out.freed += item.size;
+            if let Err(e) = self.forget(id) {
+                tracing::error!(path = %item.path.display(), "excluído, mas ainda no índice: {e:#}");
+                out.stale = true;
             }
         }
-        self.forget(id)
+        out
     }
 
     fn forget(&self, id: i64) -> Result<()> {
@@ -391,16 +465,27 @@ impl Library {
     /// Sincroniza com as pastas: inclui arquivos novos e esquece os que
     /// sumiram. `root` inacessível não apaga nada do índice.
     pub fn reindex(&self, root: &Path) -> Result<(usize, usize)> {
-        let mut st = self.db.prepare("SELECT id, path, size FROM media")?;
-        let known: Vec<(i64, String, i64)> =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        // Vídeos indexados sem duração são lidos de novo: a leitura pode ter
+        // falhado quando o arquivo ainda não estava pronto.
+        let mut st = self.db.prepare(
+            "SELECT id, path, size,
+                    kind IN ('recording','replay','edited') AND (duration <= 0 OR width <= 0) FROM media",
+        )?;
+        let known: Vec<(i64, String, i64, bool)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         let mut removed = 0;
+        let mut incomplete: HashSet<PathBuf> = HashSet::new();
         let mut seen: HashSet<PathBuf> = HashSet::new();
-        for (id, path, size) in known {
+        for (id, path, size, unread) in known {
             let p = PathBuf::from(path);
             match std::fs::metadata(&p) {
                 Ok(m) if m.len() as i64 == size => {
-                    seen.insert(p);
+                    if unread {
+                        incomplete.insert(p);
+                    } else {
+                        seen.insert(p);
+                    }
                 }
                 Ok(_) => {}
                 // Só esquece quando a pasta raiz existe; um disco desconectado
@@ -437,7 +522,17 @@ impl Library {
                     {
                         continue;
                     }
-                    let info = info::read(&p).unwrap_or_default();
+                    let info = match info::read(&p) {
+                        Ok(i) => i,
+                        Err(_) if incomplete.contains(&p) => continue,
+                        Err(e) => {
+                            tracing::warn!(path = %p.display(), "indexado sem metadados: {e:#}");
+                            MediaInfo::default()
+                        }
+                    };
+                    if info.duration <= 0 && incomplete.contains(&p) {
+                        continue;
+                    }
                     match self.add(&p, kind, &title, &info) {
                         Ok(_) => added += 1,
                         Err(e) => tracing::warn!(path = %p.display(), "não indexado: {e:#}"),
@@ -606,6 +701,70 @@ mod tests {
         std::fs::rename(dir.path().join("desconectado"), &root).unwrap();
         std::fs::remove_file(p).unwrap();
         assert_eq!(l.reindex(&root).unwrap(), (0, 1));
+    }
+
+    #[test]
+    fn deletion_is_reported_item_by_item() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("v");
+        let l = lib(dir.path());
+        let add = |name: &str, size| {
+            let p = file(&root, "J", MediaKind::Recording, name, size);
+            (l.add(&p, MediaKind::Recording, "J", &info(1)).unwrap(), p)
+        };
+        let (a, pa) = add("a.mp4", 10);
+        let (b, pb) = add("b.mp4", 20);
+        let (gone, pg) = add("sumiu.mp4", 5);
+        std::fs::remove_file(pg).unwrap();
+        // No lugar do arquivo há uma pasta com conteúdo: nada recursivo.
+        let (d, pd) = add("pasta.mp4", 7);
+        std::fs::remove_file(&pd).unwrap();
+        std::fs::create_dir(&pd).unwrap();
+        std::fs::write(pd.join("dentro"), b"x").unwrap();
+        l.set_protected(b, true).unwrap();
+        std::fs::write(l.thumbnail_path(a), b"x").unwrap();
+
+        let r = l.delete_all(&[a, b, gone, d, 999], true);
+        assert_eq!((r.deleted, r.protected, r.failed.len(), r.stale), (2, 1, 1, false));
+        assert!(!pa.exists() && pb.exists() && pd.join("dentro").exists());
+        assert!(!l.thumbnail_path(a).exists());
+        assert!(l.get(a).unwrap().is_none() && l.get(gone).unwrap().is_none());
+        // O que falhou continua no índice.
+        assert!(l.get(d).unwrap().is_some() && l.get(b).unwrap().unwrap().protected);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_link_keeps_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("v");
+        let l = lib(dir.path());
+        let target = dir.path().join("original.mp4");
+        std::fs::write(&target, b"abc").unwrap();
+        let link = file(&root, "J", MediaKind::Replay, "link.mp4", 1);
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let id = l.add(&link, MediaKind::Replay, "J", &info(1)).unwrap();
+        assert_eq!(l.delete_all(&[id], true).deleted, 1);
+        assert!(target.exists() && std::fs::symlink_metadata(&link).is_err());
+    }
+
+    #[test]
+    fn a_moved_file_can_be_found_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("v");
+        let l = lib(dir.path());
+        let p = file(&root, "J", MediaKind::Replay, "a.mp4", 5);
+        let id = l.add(&p, MediaKind::Replay, "J", &info(1)).unwrap();
+        l.set_favorite(id, true).unwrap();
+        let new = p.with_file_name("ação nova.mp4");
+        std::fs::rename(&p, &new).unwrap();
+        // O arquivo já tinha sido reencontrado como se fosse outro.
+        l.add(&new, MediaKind::Replay, "J", &info(1)).unwrap();
+        let i = l.relink(id, &new).unwrap();
+        assert!(i.favorite && i.path == new);
+        assert_eq!(l.count(&Query::default()).unwrap(), 1);
+        assert!(l.relink(id, &root).is_err());
     }
 
     #[test]

@@ -65,6 +65,22 @@ página.
 Com quatro processos ocupando todos os núcleos e a página Gravar aberta, 25 s de replay e 6 s de gravação
 perderam 32 quadros na 0.2.1 e de 37 a 130 na versão nova, em duas execuções.
 
+## Avisos e capturas de tela
+
+Medido em 28/12/2026 com `scripts/measure.sh` e variações dele, em 4 núcleos de um Xeon a 2,30 GHz,
+sem GPU, X11 virtual em 1920x1080.
+
+| Estado | CPU (100% = um núcleo) | Memória privada |
+|---|---|---|
+| Parado, avisos ligados, nenhum mostrado | 0,12% | 16 MiB |
+| Parado depois de 3 imagens e 3 avisos | 0,10% | 63 MiB |
+| Depois de 23, 43 e 63 imagens seguidas | até 1% | 99, 52 e 55 MiB |
+| Replay 1080p60, sem avisos | 98% a 103% | 306 a 309 MiB |
+| Replay 1080p60 durante 4 imagens e seus avisos | 120% | 358 MiB |
+
+Uma imagem durante a captura não custou quadros à gravação. O que sobra na memória depois da
+primeira imagem são bibliotecas carregadas e buffers; ela não cresce com o uso.
+
 ## O que mantém o custo baixo
 
 - Um codificador por saída, compartilhado pelo replay e pela gravação.

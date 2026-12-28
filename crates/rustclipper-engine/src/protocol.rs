@@ -23,6 +23,9 @@ pub enum Command {
         /// A interface está exportando; fechar agora perderia o trabalho.
         #[serde(default)]
         busy: bool,
+        /// A janela está minimizada.
+        #[serde(default)]
+        hidden: bool,
     },
     SetReplay(Option<bool>),
     SaveReplay {
@@ -33,7 +36,7 @@ pub enum Command {
     ToggleRecording,
     /// `None` alterna entre pausado e gravando.
     PauseRecording(Option<bool>),
-    Screenshot,
+    Screenshot(Shot),
     SetMicrophone(Option<bool>),
     /// Ganho linear de um canal: `system`, `mic` ou `app:Nome`.
     SetVolume {
@@ -49,6 +52,8 @@ pub enum Command {
     },
     GetSettings,
     SetSettings(Box<Settings>),
+    /// Mostra um aviso de exemplo do jeito configurado.
+    TestNotice,
     /// Encerra replay e gravação na hora, sem fechar o programa.
     EmergencyStop,
     /// Abre de novo o seletor de telas do sistema (Wayland).
@@ -91,6 +96,32 @@ pub enum Command {
         alternative: bool,
     },
     Shutdown,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShotArea {
+    /// A mesma fonte das gravações.
+    #[default]
+    Source,
+    /// O monitor inteiro, mesmo que as gravações usem uma janela ou região.
+    Full,
+    /// Uma parte, escolhida na tela.
+    Region,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Shot {
+    #[serde(default)]
+    pub area: ShotArea,
+    /// Identificador ou número do monitor, a partir de 1.
+    #[serde(default)]
+    pub monitor: Option<String>,
+}
+
+impl Shot {
+    pub fn region() -> Self {
+        Self { area: ShotArea::Region, monitor: None }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,6 +263,12 @@ pub struct Status {
     /// O usuário mandou encerrar o programa; a interface fecha junto.
     pub quitting: bool,
     pub updates: updater::View,
+    /// Por que os avisos por cima da tela não funcionam nesta sessão.
+    #[serde(default)]
+    pub overlay_error: Option<String>,
+    /// O sistema retira os avisos próprios das gravações.
+    #[serde(default)]
+    pub overlay_hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

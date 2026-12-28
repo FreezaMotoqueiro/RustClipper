@@ -52,6 +52,9 @@ pub struct Export {
     folder: Option<PathBuf>,
     running: Option<Running>,
     last: Option<PathBuf>,
+    /// O que a última exportação concluída incluiu.
+    pub exported: Option<(Vec<Range>, Option<Area>)>,
+    sent: (Vec<Range>, Option<Area>),
     estimating: Option<(Cancel, Receiver<Estimate>)>,
     sample: Option<(u64, Picture)>,
     /// Opções a que a amostra corresponde.
@@ -89,6 +92,8 @@ impl Export {
             folder: None,
             running: None,
             last: None,
+            exported: None,
+            sent: Default::default(),
             estimating: None,
             sample: None,
             sampled: String::new(),
@@ -209,7 +214,10 @@ impl Export {
         ui.add_enabled_ui(self.running.is_none(), |ui| {
             if theme::primary(ui, tr("export.start")).clicked() {
                 match self.start(core, item, info, kept, crop) {
-                    Ok(r) => self.running = Some(r),
+                    Ok(r) => {
+                        self.running = Some(r);
+                        self.sent = (kept.to_vec(), crop);
+                    }
                     Err(e) => core.toast(format!("{e:#}"), true),
                 }
             }
@@ -450,7 +458,7 @@ impl Export {
             core.dirs.clone(),
             core.ctx.clone(),
         );
-        let job_guard = core.backend.job();
+        let job_guard = (core.backend.job(), core.exporting.hold(&item.path));
         std::thread::Builder::new().name("export".into()).spawn(move || {
             let _job = job_guard;
             let tick = |v: f32| *p.lock() = v;
@@ -484,6 +492,7 @@ impl Export {
                     core.library_revision += 1;
                     core.toast(tr("export.done"), false);
                     self.last = Some(p);
+                    self.exported = Some(std::mem::take(&mut self.sent));
                 }
                 Err(e) if e.is::<Cancelled>() => core.toast(tr("export.cancelled"), false),
                 Err(e) => core.toast(format!("{e:#}"), true),

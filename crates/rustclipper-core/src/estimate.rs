@@ -50,9 +50,42 @@ pub fn short(secs: u32) -> String {
     }
 }
 
+/// Duração por extenso: `60 segundos`, `12 minutos e 38 segundos`.
+pub fn spoken(secs: u32) -> String {
+    use crate::i18n::tr;
+    let unit = |n: u32, one: &'static str, many: &'static str| {
+        (n > 0).then(|| format!("{n} {}", tr(if n == 1 { one } else { many })))
+    };
+    // Até um minuto e meio, os segundos dizem mais.
+    if secs <= 90 {
+        return unit(secs, "spoken.second", "spoken.seconds")
+            .unwrap_or_else(|| format!("0 {}", tr("spoken.seconds")));
+    }
+    let parts = [
+        unit(secs / 3600, "spoken.hour", "spoken.hours"),
+        unit(secs / 60 % 60, "spoken.minute", "spoken.minutes"),
+        unit(secs % 60, "spoken.second", "spoken.seconds").filter(|_| secs < 3600),
+    ];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(tr("spoken.and"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durations_are_spoken() {
+        let e = tr_and();
+        let t = [1, 60, 758, 3600, 7325].map(spoken);
+        assert!(t[0].starts_with("1 ") && t[1].starts_with("60 "));
+        assert_eq!(t[2].matches(&e).count(), 1);
+        assert!(t[2].starts_with("12 ") && t[2].contains("38 "));
+        assert!(!t[3].contains(&e) && t[4].starts_with("2 ") && t[4].contains("2 "));
+    }
+
+    fn tr_and() -> String {
+        crate::i18n::tr("spoken.and").into()
+    }
 
     #[test]
     fn durations_are_short() {

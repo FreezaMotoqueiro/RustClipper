@@ -61,6 +61,9 @@ color() {
     ffmpeg -nostdin -v error -ss 1 -i "$1" -frames:v 1 -vf "crop=2:2:$2:$3" -f rawvideo -pix_fmt rgb24 - | python3 -c "
 import sys; p=sys.stdin.buffer.read()[:3]; w='rgb'.index('$4'); assert p[w]>200 and all(v<70 for i,v in enumerate(p) if i!=w), tuple(p)" || fail "cor em $1 ($2,$3)"
 }
+# point IMAGEM X Y cor
+point() { ffmpeg -nostdin -v error -i "$1" -vf "crop=2:2:$2:$3" -f rawvideo -pix_fmt rgb24 - | python3 -c "
+import sys; p=sys.stdin.buffer.read()[:3]; w='rgb'.index('$4'); assert p[w]>200 and all(v<70 for i,v in enumerate(p) if i!=w), tuple(p)" || fail "cor em $1 ($2,$3)"; }
 seconds() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
 size() { ffprobe -v error -show_entries stream=width,height -select_streams v -of csv=p=0 "$1"; }
 files() { find "$RUSTCLIPPER_HOME/videos" -name '*.mp4' | sort; }
@@ -85,6 +88,22 @@ echo "== janela"
 id=$(xwininfo -name verde | sed -n 's/.*Window id: \(0x[0-9a-f]*\).*/\1/p')
 config window "window = $((id))"; run
 f=$(files); [ "$(size "$f")" = 800,600 ] || fail "tamanho $(size "$f")"; color "$f" 400 300 g; reset
+echo "== captura de tela por monitor e de uma área que passa por dois"
+config monitor 'monitors = ["A"]'
+"$bin" daemon >/dev/null 2>&1 & d=$!; pids+=("$d")
+for _ in $(seq 60); do "$bin" status --json 2>/dev/null | grep -q '"encoders_ready": true' && break; sleep 0.1; done
+f=$("$bin" screenshot); [ "$(size "$f")" = 800,600 ] || fail "$(size "$f")"; point "$f" 400 300 r
+f=$("$bin" screenshot --monitor 2); [ "$(size "$f")" = 800,600 ] || fail "$(size "$f")"; point "$f" 400 300 g
+f=$("$bin" screenshot --monitor C); [ "$(size "$f")" = 1600,400 ] || fail "$(size "$f")"; point "$f" 800 200 b
+"$bin" screenshot --region >"$work/area.txt" 2>&1 & region=$!
+for _ in $(seq 100); do xdotool search --onlyvisible --name '^RustClipper' >/dev/null 2>&1 && break; sleep 0.1; done
+sleep 1
+xdotool mousemove 700 500 mousedown 1; sleep 0.1; xdotool mousemove 800 600; sleep 0.1
+xdotool mousemove 1000 700; sleep 0.1; xdotool mouseup 1; sleep 0.2; xdotool key Return
+wait $region || fail "$(cat "$work/area.txt")"
+f=$(head -1 "$work/area.txt"); [ "$(size "$f")" = 300,200 ] || fail "área $(size "$f")"
+point "$f" 20 20 r; point "$f" 200 20 g; point "$f" 150 150 b
+"$bin" quit; wait $d; reset
 echo "== monitor ausente não é trocado por outro"
 config monitor 'monitors = ["X"]'; run
 [ -z "$(files)" ] || fail "gravou outro monitor"

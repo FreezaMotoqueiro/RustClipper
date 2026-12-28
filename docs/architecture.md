@@ -55,6 +55,25 @@ descartar.
 Cada caminho é tentado na ordem e só é aceito quando entrega quadros. O último
 sempre converte pela CPU. O caminho em uso aparece em Desempenho e no registro.
 
+### Captura de tela
+
+O motor tenta, em ordem: o próximo quadro da captura em andamento, na resolução da fonte e antes da
+escala do vídeo; uma leitura única da fonte (X11 e Windows); no Wayland, a sessão já autorizada,
+o portal de imagem e o portal de vídeo com a permissão guardada. Uma recusa do usuário encerra a
+tentativa. A gravação nunca é reiniciada. Uma thread obtém a imagem e outra grava o arquivo.
+
+A seleção de área é outro processo (`rustclipper select-region`), que recebe a imagem congelada pela
+entrada padrão e devolve coordenadas. Quem recorta é o motor, a partir da imagem original.
+
+### Avisos
+
+`engine/src/notice.rs` decide por onde cada aviso sai: só no histórico, por cima da tela ou pelo
+sistema, nunca por dois caminhos externos. `platform/src/overlay` desenha por software em uma
+superfície `wlr-layer-shell` (Wayland), uma janela sem foco e sem entrada (X11) ou uma janela em
+camadas com `WDA_EXCLUDEFROMCAPTURE` (Windows). Parada, a thread dorme sem temporizador. A fila
+mostra 3, guarda 6 e agrupa repetidos. Antes de uma captura de tela o aviso é retirado, e os
+quadros que ainda poderiam mostrá-lo são descartados.
+
 ## Interface e processo de captura
 
 Mensagens JSON com tamanho prefixado e, quando preciso, um bloco binário (prévia

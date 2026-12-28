@@ -51,6 +51,28 @@ choice!(
 );
 
 choice!(
+    /// O que o botão Excluir da galeria faz.
+    DeleteMode { Trash, Permanent, Ask }
+);
+choice!(
+    /// O que fazer com uma captura de tela pronta.
+    ShotOutput { Save, Copy, SaveAndCopy }
+);
+choice!(
+    /// Por onde os avisos aparecem fora da janela.
+    NotifyMethod { Auto, Overlay, System, Internal }
+);
+choice!(Corner { TopRight, TopLeft, TopCenter, BottomLeft, BottomCenter, BottomRight });
+choice!(
+    /// Tela em que o aviso flutuante aparece.
+    NotifyScreen { Primary, Captured, Game, Secondary, Specific }
+);
+choice!(
+    /// O que fazer com um aviso que apareceria dentro da gravação.
+    CaptureGuard { Show, Hide, SoundOnly, OtherMonitor }
+);
+
+choice!(
     /// Quem registra os atalhos globais. O automático escolhe pelo ambiente.
     HotkeyBackend { Auto, Kde, Portal, X11 }
 );
@@ -276,7 +298,23 @@ pub struct Startup {
 pub struct Notifications {
     pub enabled: bool,
     pub during_games: bool,
+    pub during_recordings: bool,
+    /// Com a janela minimizada ou fechada.
+    pub when_minimized: bool,
+    pub method: NotifyMethod,
+    pub corner: Corner,
+    pub screen: NotifyScreen,
+    /// Monitor de `NotifyScreen::Specific`.
+    pub screen_id: Option<String>,
+    pub seconds: f32,
+    /// Em porcentagem.
+    pub opacity: u32,
     pub sound: bool,
+    /// Em porcentagem.
+    pub volume: u32,
+    /// Não mostra nomes de arquivos e de jogos.
+    pub hide_names: bool,
+    pub guard: CaptureGuard,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -285,6 +323,27 @@ pub struct Screenshot {
     pub format: ImageFormat,
     pub quality: u32,
     pub cursor: bool,
+    /// Monitor fotografado; `None` usa a mesma fonte das gravações.
+    pub monitor: Option<String>,
+    pub output: ShotOutput,
+    /// Abre a imagem na galeria depois de salvar.
+    pub open_after: bool,
+    /// Espera a confirmação da área; desligado, salva ao soltar o mouse.
+    pub region_confirm: bool,
+    pub remember_region: bool,
+    /// Última área e a tela em que foi feita.
+    pub last_region: Option<(String, Rect)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gallery {
+    pub delete: DeleteMode,
+    /// Confirma antes de enviar para a lixeira. A exclusão permanente sempre
+    /// pede confirmação.
+    pub confirm_trash: bool,
+    /// Procura arquivos novos e removidos ao abrir a galeria.
+    pub auto_refresh: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -350,6 +409,7 @@ pub struct Settings {
     pub startup: Startup,
     pub notifications: Notifications,
     pub screenshot: Screenshot,
+    pub gallery: Gallery,
     pub interface: Interface,
     pub detect_games: bool,
     /// Ação -> combinação ("Ctrl+Shift+KeyR"). Texto vazio desativa.
@@ -511,12 +571,42 @@ impl Default for Updates {
 }
 impl Default for Notifications {
     fn default() -> Self {
-        Self { enabled: true, during_games: true, sound: false }
+        Self {
+            enabled: true,
+            during_games: true,
+            during_recordings: true,
+            when_minimized: true,
+            method: NotifyMethod::Auto,
+            corner: Corner::TopRight,
+            screen: NotifyScreen::Primary,
+            screen_id: None,
+            seconds: 3.0,
+            opacity: 95,
+            sound: false,
+            volume: 70,
+            hide_names: false,
+            guard: CaptureGuard::Show,
+        }
     }
 }
 impl Default for Screenshot {
     fn default() -> Self {
-        Self { format: ImageFormat::Png, quality: 90, cursor: false }
+        Self {
+            format: ImageFormat::Png,
+            quality: 90,
+            cursor: false,
+            monitor: None,
+            output: ShotOutput::Save,
+            open_after: false,
+            region_confirm: true,
+            remember_region: false,
+            last_region: None,
+        }
+    }
+}
+impl Default for Gallery {
+    fn default() -> Self {
+        Self { delete: DeleteMode::Trash, confirm_trash: true, auto_refresh: true }
     }
 }
 impl Default for Interface {
@@ -543,11 +633,12 @@ impl Default for Interface {
 }
 
 /// Ações que aceitam atalho global, com a combinação inicial.
-pub const HOTKEY_ACTIONS: [(&str, &str); 13] = [
+pub const HOTKEY_ACTIONS: [(&str, &str); 14] = [
     ("toggle_recording", "Ctrl+Shift+KeyR"),
     ("save_replay", "Ctrl+Shift+KeyS"),
     ("toggle_pause", "Ctrl+Shift+KeyP"),
     ("screenshot", "Ctrl+Shift+F12"),
+    ("screenshot_region", "Ctrl+Shift+F11"),
     ("toggle_microphone", "Ctrl+Shift+KeyM"),
     ("toggle_replay", "Ctrl+Shift+KeyI"),
     ("save_replay_15", ""),
@@ -573,6 +664,7 @@ impl Default for Settings {
             startup: Startup::default(),
             notifications: Notifications::default(),
             screenshot: Screenshot::default(),
+            gallery: Gallery::default(),
             interface: Interface::default(),
             detect_games: true,
             hotkeys: HOTKEY_ACTIONS.iter().map(|(a, k)| (a.to_string(), k.to_string())).collect(),
@@ -735,6 +827,8 @@ impl Settings {
         clamp("video.b_frames", &mut self.video.b_frames, 0, 4);
         clamp("audio.bitrate_kbps", &mut self.audio.bitrate_kbps, 64, 512);
         clamp("screenshot.quality", &mut self.screenshot.quality, 1, 100);
+        clamp("notifications.opacity", &mut self.notifications.opacity, 20, 100);
+        clamp("notifications.volume", &mut self.notifications.volume, 0, 100);
         clamp("recording.countdown_secs", &mut self.recording.countdown_secs, 0, 60);
         clamp("updates.check_interval_hours", &mut self.updates.check_interval_hours, 1, 24 * 30);
         clamp("updates.download_limit_kib", &mut self.updates.download_limit_kib, 0, 1 << 20);
@@ -757,6 +851,8 @@ impl Settings {
             fixed.push("audio.app_mix -> 1".into());
             m.volume = 1.0;
         }
+        let n = &mut self.notifications;
+        n.seconds = if n.seconds.is_finite() { n.seconds.clamp(1.0, 15.0) } else { 3.0 };
         let i = &mut self.interface;
         i.panel_height = if i.panel_height.is_finite() { i.panel_height.clamp(120.0, 1200.0) } else { 190.0 };
         if !self.audio.filters.gain_db.is_finite() {
@@ -787,8 +883,13 @@ impl Settings {
                 *v = v.filter(|v| (0.0..=GAIN_MAX).contains(v));
             }
         }
-        for (action, _) in HOTKEY_ACTIONS {
-            self.hotkeys.entry(action.into()).or_default();
+        // Uma ação ausente é mais nova que o arquivo: recebe o padrão, a menos
+        // que o usuário já use a combinação em outra.
+        for (action, combo) in HOTKEY_ACTIONS {
+            if !self.hotkeys.contains_key(action) {
+                let used = self.hotkeys.values().any(|k| k.eq_ignore_ascii_case(combo));
+                self.hotkeys.insert(action.into(), if used { String::new() } else { combo.into() });
+            }
         }
         self.hotkeys.retain(|k, _| HOTKEY_ACTIONS.iter().any(|(a, _)| a == k));
         self.hotkey_options.prioritized.retain(|k| HOTKEY_ACTIONS.iter().any(|(a, _)| a == k));
@@ -1016,6 +1117,33 @@ mod tests {
         assert_eq!(s.interface.window, Some((1000.0, 700.0)));
         assert_eq!((s.interface.gallery_sort.as_str(), s.interface.panel.as_str()), ("largest", "clips"));
         assert_eq!(s.interface.preview, PreviewQuality::Balanced);
+    }
+
+    #[test]
+    fn preferences_older_than_the_region_shot_are_kept() {
+        // Trecho gravado pela 0.2.1: avisos e captura com menos campos.
+        let old = "schema = 1\n[notifications]\nenabled = false\nduring_games = false\nsound = true\n\
+                   [screenshot]\nformat = \"webp\"\nquality = 70\ncursor = true\n";
+        let mut s =
+            parse(&format!("{old}[hotkeys]\nscreenshot = \"Ctrl+Alt+KeyP\"\nsave_replay = \"\"\n")).unwrap();
+        s.validate();
+        let n = &s.notifications;
+        assert!(!n.enabled && !n.during_games && n.sound);
+        assert_eq!(
+            (n.method, n.corner, n.seconds, n.opacity),
+            (NotifyMethod::Auto, Corner::TopRight, 3.0, 95)
+        );
+        assert_eq!((s.screenshot.format, s.screenshot.quality), (ImageFormat::Webp, 70));
+        assert!(s.screenshot.cursor && s.screenshot.output == ShotOutput::Save);
+        assert_eq!(s.gallery, Gallery { delete: DeleteMode::Trash, confirm_trash: true, auto_refresh: true });
+        assert_eq!(s.hotkeys["screenshot"], "Ctrl+Alt+KeyP");
+        assert_eq!(s.hotkeys["save_replay"], "", "um atalho desligado continua desligado");
+        assert_eq!(s.hotkeys["screenshot_region"], "Ctrl+Shift+F11");
+
+        // Quem já usa a combinação em outra ação não ganha um conflito.
+        let mut s = parse("[hotkeys]\nscreenshot = \"ctrl+shift+f11\"\n").unwrap();
+        s.validate();
+        assert_eq!((s.hotkeys["screenshot_region"].as_str(), s.hotkey_conflicts().len()), ("", 0));
     }
 
     #[test]
