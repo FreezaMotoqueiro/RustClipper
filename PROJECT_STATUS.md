@@ -1,11 +1,14 @@
 # Situação do projeto
 
-Versão 0.1.0, em 27/12/2026.
+Versão 0.1.0 com mudanças não lançadas, em 28/12/2026.
 
 **Fase atual:** base completa e testada em ambiente virtual; falta validação em
 hardware real.
 
-**Última tarefa concluída:** pacotes, CI e verificação do instalador do Windows.
+**Última tarefa concluída:** atualização pela interface e publicação automática.
+
+**Depende do mantenedor:** criar a chave de assinatura, cadastrar os secrets e
+autorizar a primeira publicação, a 0.2.0 ([docs/RELEASE.md](docs/RELEASE.md)).
 
 ## Significado dos estados
 
@@ -42,9 +45,16 @@ hardware real.
 | Limite de espaço e limpeza automática | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Instalador e zip do Windows | [CONCLUÍDO E TESTADO] no executor do GitHub: instala, grava 1024x768 a 30 fps com Media Foundation e desinstala. A janela não foi aberta nele |
 | Pacotes .deb e Arch | [CONCLUÍDO E TESTADO] no executor do GitHub: gerados e instalados |
-| Pacote .rpm | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
+| Pacote .rpm | [CONCLUÍDO E TESTADO] em contêiner do Fedora no GitHub |
+| AppImage | [CONCLUÍDO E TESTADO] em ambiente virtual; em GPU, pendente |
+| Atualização pela interface: AppImage, Arch, Debian/Ubuntu, Fedora, instalador e portátil do Windows | [CONCLUÍDO E TESTADO] com versões e chave de teste |
+| Pedido de senha do Polkit no Plasma | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
+| `cargo xtask release` e script de publicação | [CONCLUÍDO E TESTADO] com repositório local e GitHub simulado |
+| Workflow Publicação | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; falta a chave e uma tag real |
+| Assinatura Authenticode | [PARCIAL]; o script existe, falta certificado e ligar ao workflow |
+| Flatpak | [PARCIAL]; manifesto escrito, nunca compilado |
+| Compilações diárias | não haverá; o canal Beta cobre o uso |
 | HDR e 10 bits, corte inteligente, overlay, forma de onda | [PENDENTE] |
-| AppImage e Flatpak | [PENDENTE] |
 | Análise do Adrenalin e análise nativa com REA | [BLOQUEADO] sem Windows com Radeon nem analisador configurado |
 | Comparação com OBS, Adrenalin e GPU Screen Recorder | [BLOQUEADO] sem GPU |
 
