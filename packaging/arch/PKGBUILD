@@ -11,7 +11,8 @@ depends=('gstreamer' 'gst-plugins-base-libs' 'gst-plugins-base' 'gst-plugins-goo
          'gst-plugin-pipewire' 'pipewire' 'glib2' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon'
          'hicolor-icon-theme')
 makedepends=('cargo' 'pkgconf')
-optdepends=('gst-plugin-va: codificação por hardware em GPUs AMD e Intel (VA-API)'
+optdepends=('polkit: instalar atualizações pela interface'
+            'gst-plugin-va: codificação por hardware em GPUs AMD e Intel (VA-API)'
             'mesa: driver VA-API das Radeon'
             'gst-plugins-ugly: H.264 pela CPU (x264)'
             'gst-libav: decodificadores adicionais'
@@ -29,16 +30,17 @@ prepare() {
 
 build() {
   cd "$(_repo)"
-  export CARGO_TARGET_DIR="$srcdir/target"
-  cargo build --frozen --release -p rustclipper-app
+  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$srcdir/target}"
+  cargo build --frozen --profile "${PROFILE:-release}" -p rustclipper-app -p rustclipper-update-helper \
+    ${FEATURES:+--features "$FEATURES"}
 }
 
 check() {
   cd "$(_repo)"
-  export CARGO_TARGET_DIR="$srcdir/target"
+  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$srcdir/target}"
   cargo test --frozen --release -p rustclipper-core
 }
 
 package() {
-  "$(_repo)/packaging/linux/install.sh" "$srcdir/target/release/rustclipper" "$pkgdir"
+  "$(_repo)/packaging/linux/install.sh" "${CARGO_TARGET_DIR:-$srcdir/target}/${PROFILE:-release}" "$pkgdir" arch
 }

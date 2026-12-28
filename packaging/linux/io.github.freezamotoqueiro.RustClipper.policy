@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>RustClipper</vendor>
+  <vendor_url>https://github.com/FreezaMotoqueiro/RustClipper</vendor_url>
+  <!-- A senha é pedida a cada atualização. O programa autorizado só instala
+       pacotes do RustClipper com assinatura válida. -->
+  <action id="io.github.freezamotoqueiro.RustClipper.update">
+    <description>Install a RustClipper update</description>
+    <description xml:lang="pt_BR">Instalar uma atualização do RustClipper</description>
+    <message>Authentication is required to install the RustClipper update</message>
+    <message xml:lang="pt_BR">É preciso autorização para instalar a atualização do RustClipper</message>
+    <icon_name>io.github.freezamotoqueiro.RustClipper</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/rustclipper/rustclipper-update-helper</annotate>
+  </action>
+</policyconfig>
