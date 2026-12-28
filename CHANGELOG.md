@@ -17,6 +17,7 @@
   dos quadros de áudio, o que causava falhas no som.
 - Gravações perdiam o som do primeiro quarto de segundo, de novo ao retomar da pausa e em
   cada arquivo dividido, e o som sobrava depois do último quadro.
+- No Windows, abrir o programa durante uma atualização podia impedir a troca do executável.
 - O MP4 podia ficar uma fração de segundo mais longo quando o áudio começava atrasado.
 
 ### Segurança
