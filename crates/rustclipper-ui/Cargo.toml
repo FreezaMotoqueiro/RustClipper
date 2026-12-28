@@ -22,7 +22,7 @@ parking_lot.workspace = true
 chrono.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts", "accesskit"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
-rfd = "0.17"
+rfd = "0.18"
 open = "5"
 arboard = { version = "3", features = ["wayland-data-control"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
