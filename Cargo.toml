@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "xtask"]
+default-members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +17,7 @@ rustclipper-library = { path = "crates/rustclipper-library" }
 rustclipper-platform = { path = "crates/rustclipper-platform" }
 rustclipper-engine = { path = "crates/rustclipper-engine" }
 rustclipper-ui = { path = "crates/rustclipper-ui" }
+rustclipper-updater = { path = "crates/rustclipper-updater" }
 
 anyhow = "1"
 thiserror = "2"
@@ -32,10 +34,12 @@ parking_lot = "0.12"
 gst = { package = "gstreamer", version = "0.25", features = ["v1_22"] }
 gst-app = { package = "gstreamer-app", version = "0.25", features = ["v1_22"] }
 gst-video = { package = "gstreamer-video", version = "0.25", features = ["v1_22"] }
-gst-audio = { package = "gstreamer-audio", version = "0.25", features = ["v1_22"] }
 gst-pbutils = { package = "gstreamer-pbutils", version = "0.25", features = ["v1_22"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 tempfile = "3"
+semver = { version = "1", features = ["serde"] }
+sha2 = "0.10"
+fs4 = "0.13"
 
 [profile.release]
 opt-level = 3
@@ -49,3 +53,9 @@ debug = false
 
 [profile.dev]
 debug = "line-tables-only"
+
+# Pacotes de teste: mesmo código da publicação, sem a etapa lenta de LTO.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16

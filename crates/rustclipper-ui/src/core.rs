@@ -32,6 +32,7 @@ pub enum Page {
     Games,
     Performance,
     Settings,
+    Updates,
     Diagnostics,
     About,
 }
@@ -47,6 +48,7 @@ impl Page {
             "games" => Self::Games,
             "performance" => Self::Performance,
             "settings" => Self::Settings,
+            "updates" => Self::Updates,
             "diagnostics" => Self::Diagnostics,
             "about" => Self::About,
             _ => return None,
@@ -94,6 +96,9 @@ pub struct Core {
     /// FPS e bitrate recentes, para os gráficos.
     pub history: VecDeque<(f64, f64, f32)>,
     sampled: Instant,
+    /// Versão e texto das notas da atualização oferecida.
+    pub notes: Option<(String, String)>,
+    notes_asked: String,
     /// Só o vídeo, ocupando a tela inteira.
     pub fullscreen: bool,
     done: (Sender<Done>, Receiver<Done>),
@@ -135,6 +140,8 @@ impl Core {
             window: None,
             history: VecDeque::new(),
             sampled: Instant::now(),
+            notes: None,
+            notes_asked: String::new(),
             fullscreen: false,
             done: unbounded(),
             dirs,
@@ -160,6 +167,7 @@ impl Core {
                 Update::AudioApps(v) => self.audio_apps = v,
                 Update::Encoders(v) => self.encoders = v,
                 Update::Interrupted(v) => self.interrupted = v,
+                Update::Notes(t) => self.notes = Some((self.notes_asked.clone(), t)),
                 Update::Preview(img) => {
                     self.preview_at = Some(Instant::now());
                     match &mut self.preview {
@@ -191,7 +199,9 @@ impl Core {
     /// a galeria ao terminar.
     pub fn background(&self, f: impl FnOnce(&Library) -> Done + Send + 'static) {
         let (dirs, tx, ctx) = (self.dirs.clone(), self.done.0.clone(), self.ctx.clone());
+        let job = self.backend.job();
         let r = std::thread::Builder::new().name("files".into()).spawn(move || {
+            let _job = job;
             let r = Library::open(&dirs.database(), &dirs.thumbnails()).and_then(|l| f(&l));
             let _ = tx.send(r);
             ctx.request_repaint();
@@ -287,6 +297,15 @@ impl Core {
         }
         if !self.settings.startup.close_to_tray || !self.settings.first_run_done {
             let _ = client.call(&Command::Shutdown);
+        }
+    }
+
+    /// Pede as notas uma vez por versão.
+    pub fn want_notes(&mut self, version: &str) {
+        if self.notes_asked != version {
+            self.notes_asked = version.into();
+            self.notes = None;
+            self.backend.send(Command::UpdateNotes);
         }
     }
 

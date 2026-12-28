@@ -1,26 +1,56 @@
 use anyhow::{Context, Result, anyhow, bail};
 use gst::prelude::*;
-use std::path::Path;
+use rustclipper_core::dirs::AppDirs;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// Inicializa o GStreamer uma única vez. Em pacotes portáteis, usa os plugins
-/// distribuídos ao lado do executável.
+/// distribuídos junto com o executável.
 pub fn init() -> Result<()> {
     static DONE: OnceLock<Result<(), String>> = OnceLock::new();
     DONE.get_or_init(|| {
-        if let Some(dir) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf())) {
-            let bundled = dir.join("gstreamer-1.0");
-            if bundled.is_dir() && std::env::var_os("GST_PLUGIN_SYSTEM_PATH_1_0").is_none() {
-                // SAFETY: executado uma única vez, no começo de `main`, antes
-                // de qualquer outra thread do programa ler o ambiente.
-                unsafe { std::env::set_var("GST_PLUGIN_SYSTEM_PATH_1_0", &bundled) };
-            }
+        let vars = bundled();
+        for (k, v) in &vars {
+            // SAFETY: executado uma única vez, no começo de `main`, antes de
+            // qualquer outra thread do programa ler o ambiente.
+            unsafe { std::env::set_var(k, v) };
         }
-        gst::init().map_err(|e| e.to_string())
+        let r = gst::init().map_err(|e| e.to_string());
+        for (k, _) in &vars {
+            // Programas abertos por este não podem herdar os plugins daqui.
+            // SAFETY: ainda antes de o programa criar as próprias threads.
+            unsafe { std::env::remove_var(k) };
+        }
+        r
     })
     .clone()
     .map_err(|e| anyhow!("GStreamer: {e}"))
+}
+
+/// Variáveis que fazem o GStreamer usar só os plugins do pacote.
+fn bundled() -> Vec<(&'static str, PathBuf)> {
+    const PLUGINS: &str = "GST_PLUGIN_SYSTEM_PATH_1_0";
+    let exe = std::env::current_exe().unwrap_or_default();
+    let Some(dir) = exe.parent().filter(|_| std::env::var_os(PLUGINS).is_none()) else { return vec![] };
+    if cfg!(windows) {
+        let plugins = dir.join("gstreamer-1.0");
+        return if plugins.is_dir() { vec![(PLUGINS, plugins)] } else { vec![] };
+    }
+    // AppImage: ao lado de usr/bin.
+    let own = dir.with_file_name("lib").join("rustclipper");
+    let plugins = own.join("gstreamer-1.0");
+    if !plugins.is_dir() {
+        return vec![];
+    }
+    let mut v = vec![(PLUGINS, plugins), ("GST_PLUGIN_SCANNER_1_0", own.join("gst-plugin-scanner"))];
+    // O índice padrão é o do sistema, com outros plugins.
+    if let Ok(d) = AppDirs::current()
+        && d.create().is_ok()
+    {
+        v.push(("GST_REGISTRY_1_0", d.cache.join("gstreamer.registry")));
+    }
+    v
 }
 
 pub fn version() -> String {

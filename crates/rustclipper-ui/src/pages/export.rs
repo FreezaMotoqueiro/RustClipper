@@ -430,7 +430,9 @@ impl Export {
             core.dirs.clone(),
             core.ctx.clone(),
         );
+        let job_guard = core.backend.job();
         std::thread::Builder::new().name("export".into()).spawn(move || {
+            let _job = job_guard;
             let tick = |v: f32| *p.lock() = v;
             let r = if kind == MediaKind::Gif {
                 gif::export(&input, &job.ranges, &g, &out, &c, &tick)

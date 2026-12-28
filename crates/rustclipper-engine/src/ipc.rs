@@ -14,14 +14,6 @@ use std::path::PathBuf;
 const MAX_JSON: u32 = 16 << 20;
 const MAX_BLOB: u32 = 64 << 20;
 
-/// Diretórios do aplicativo. `RUSTCLIPPER_HOME` isola uma instância inteira.
-pub fn app_dirs() -> Result<AppDirs> {
-    match std::env::var_os("RUSTCLIPPER_HOME") {
-        Some(root) => Ok(AppDirs::under(&std::path::absolute(PathBuf::from(root))?)),
-        None => AppDirs::resolve(),
-    }
-}
-
 fn socket_path(dirs: &AppDirs) -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {
         // Uma instância isolada não pode disputar o endereço da principal.

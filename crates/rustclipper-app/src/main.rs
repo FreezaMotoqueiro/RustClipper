@@ -4,11 +4,13 @@ mod logging;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
+use rustclipper_core::dirs::AppDirs;
 use rustclipper_core::estimate::{clock, human_bytes};
 use rustclipper_core::i18n::{self, tr};
 use rustclipper_core::settings;
 use rustclipper_engine::Client;
 use rustclipper_engine::protocol::{Command, Phase, RecordingState, Reply, Status};
+use rustclipper_engine::updater::{Request, View, When};
 use std::process::ExitCode;
 
 /// Gravador de tela com replay instantâneo.
@@ -27,7 +29,7 @@ enum Cmd {
     /// Abre a interface.
     Open {
         /// Página inicial: home, capture, replay, gallery, editor, games,
-        /// performance, settings, diagnostics ou about.
+        /// performance, settings, updates, diagnostics ou about.
         #[arg(long)]
         page: Option<String>,
     },
@@ -66,6 +68,14 @@ enum Cmd {
     /// Usado pelo processo de captura para testar codificadores.
     #[command(hide = true)]
     ProbeEncoders { ids: Vec<String> },
+    /// Usado pelo atualizador para conferir uma versão recém-instalada.
+    #[command(hide = true)]
+    SelfCheck,
+    /// Consulta, baixa ou instala atualizações.
+    Update {
+        #[arg(value_parser = ["status", "check", "download", "install", "install-on-exit", "cancel", "skip", "later"], default_value = "status")]
+        action: String,
+    },
     /// Encerra o processo de captura, finalizando gravações em andamento.
     Quit,
 }
@@ -108,7 +118,8 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    let dirs = rustclipper_engine::ipc::app_dirs()?;
+    rustclipper_core::set_commit(env!("RUSTCLIPPER_COMMIT"));
+    let dirs = AppDirs::current()?;
     i18n::set_language(settings::load(&dirs.settings_file()).settings.interface.language);
     let mut client = Client::new(dirs.clone());
     let command = match cli.command.unwrap_or(Cmd::Open { page: None }) {
@@ -126,8 +137,28 @@ fn run(cli: Cli) -> Result<()> {
             rustclipper_media::encoders::probe_worker(&ids);
             return Ok(());
         }
+        Cmd::SelfCheck => {
+            logging::init(&dirs.logs(), "verificacao")?;
+            return rustclipper_engine::self_check(&dirs);
+        }
+        Cmd::Update { action } => {
+            let install = |when| Request::Install { when, stop_recording: false, save_replay: false };
+            Command::Update(match action.as_str() {
+                "check" => Request::Check,
+                "download" => Request::Download,
+                "install" => install(When::Ready),
+                "install-on-exit" => install(When::OnExit),
+                "cancel" => Request::Cancel,
+                "skip" => Request::Skip,
+                "later" => Request::Later,
+                _ => {
+                    print_update(&client.status()?.updates);
+                    return Ok(());
+                }
+            })
+        }
         Cmd::Status { json } => {
-            let s = client.status(false)?;
+            let s = client.status()?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&s)?);
             } else {
@@ -188,6 +219,16 @@ fn run(cli: Cli) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+fn print_update(v: &View) {
+    println!("{} ({}): {:?}", rustclipper_core::VERSION, v.kind.label(), v.phase);
+    if let Some(o) = &v.offer {
+        println!("{} {}", o.version, o.page);
+    }
+    for t in v.message.iter().chain(v.command.iter()) {
+        println!("{t}");
+    }
 }
 
 fn print_status(s: &Status) {

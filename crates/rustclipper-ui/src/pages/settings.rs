@@ -1,6 +1,6 @@
 use super::capture::{advanced_card, folder_row};
 use super::two;
-use crate::core::{Core, name};
+use crate::core::{Core, Page, name};
 use crate::{hotkey_field, theme};
 use eframe::egui::*;
 use rustclipper_core::i18n::tr;
@@ -8,6 +8,7 @@ use rustclipper_core::settings::*;
 
 pub fn show(ui: &mut Ui, core: &mut Core) {
     theme::header(ui, tr("nav.settings"), tr("settings.subtitle"));
+    updates_card(ui, core);
     two(
         ui,
         core,
@@ -100,5 +101,22 @@ fn storage(ui: &mut Ui, core: &mut Core) {
                 ui.add(DragValue::new(&mut s.library_limit_gb).range(1..=100_000).suffix(" GB"))
             });
         }
+    });
+}
+
+/// Resumo com acesso à página de atualizações.
+fn updates_card(ui: &mut Ui, core: &mut Core) {
+    theme::card(ui, tr("nav.updates"), |ui| {
+        let (text, color) = super::updates::state(&core.status.updates);
+        ui.horizontal(|ui| {
+            theme::dot(ui, color);
+            ui.label(text);
+            ui.label(theme::muted(format!("RustClipper {}", rustclipper_core::VERSION)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button(tr("update.prefs")).clicked() {
+                    core.page = Page::Updates;
+                }
+            });
+        });
     });
 }

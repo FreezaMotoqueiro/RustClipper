@@ -39,6 +39,10 @@ choice!(
     SourceMode { Monitor, SeparateMonitors, CombinedMonitors, Window, Region }
 );
 choice!(ImageFormat { Png, Jpeg, Webp });
+choice!(
+    /// Que versões são oferecidas pelo atualizador.
+    UpdateChannel { Stable, Beta }
+);
 choice!(Language { System, PtBr, En });
 
 impl VideoCodec {
@@ -283,6 +287,28 @@ pub struct Settings {
     /// Ação -> combinação ("Ctrl+Shift+KeyR"). Texto vazio desativa.
     pub hotkeys: BTreeMap<String, String>,
     pub games: Vec<GameProfile>,
+    pub updates: Updates,
+}
+
+/// Preferências do atualizador. Nenhuma delas afeta a verificação dos
+/// arquivos, que é sempre feita.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Updates {
+    /// Desligado, só consulta quando o usuário pede.
+    pub enabled: bool,
+    pub check_on_startup: bool,
+    pub check_interval_hours: u32,
+    pub channel: UpdateChannel,
+    pub automatic_download: bool,
+    /// Instala sozinho quando o programa está ocioso.
+    pub automatic_install: bool,
+    pub install_on_exit: bool,
+    pub notify: bool,
+    pub pause_during_games: bool,
+    pub allow_metered: bool,
+    /// Em KiB/s; zero não limita.
+    pub download_limit_kib: u32,
 }
 
 impl Default for Capture {
@@ -371,6 +397,23 @@ impl Default for Startup {
         }
     }
 }
+impl Default for Updates {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            check_on_startup: true,
+            check_interval_hours: 24,
+            channel: UpdateChannel::Stable,
+            automatic_download: false,
+            automatic_install: false,
+            install_on_exit: false,
+            notify: true,
+            pause_during_games: true,
+            allow_metered: false,
+            download_limit_kib: 0,
+        }
+    }
+}
 impl Default for Notifications {
     fn default() -> Self {
         Self { enabled: true, during_games: true, sound: false }
@@ -428,6 +471,7 @@ impl Default for Settings {
             detect_games: true,
             hotkeys: HOTKEY_ACTIONS.iter().map(|(a, k)| (a.to_string(), k.to_string())).collect(),
             games: vec![],
+            updates: Updates::default(),
         }
     }
 }
@@ -484,6 +528,8 @@ impl Settings {
         clamp("audio.bitrate_kbps", &mut self.audio.bitrate_kbps, 64, 512);
         clamp("screenshot.quality", &mut self.screenshot.quality, 1, 100);
         clamp("recording.countdown_secs", &mut self.recording.countdown_secs, 0, 60);
+        clamp("updates.check_interval_hours", &mut self.updates.check_interval_hours, 1, 24 * 30);
+        clamp("updates.download_limit_kib", &mut self.updates.download_limit_kib, 0, 1 << 20);
         if !matches!(self.audio.sample_rate, 44_100 | 48_000) {
             fixed.push("audio.sample_rate -> 48000".into());
             self.audio.sample_rate = 48_000;

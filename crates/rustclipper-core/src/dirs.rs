@@ -36,6 +36,14 @@ impl AppDirs {
         })
     }
 
+    /// Diretórios em uso. `RUSTCLIPPER_HOME` isola uma instância inteira.
+    pub fn current() -> Result<Self> {
+        match std::env::var_os("RUSTCLIPPER_HOME") {
+            Some(root) => Ok(Self::under(&std::path::absolute(PathBuf::from(root))?)),
+            None => Self::resolve(),
+        }
+    }
+
     /// Todos os diretórios dentro de `root`; usado por testes.
     pub fn under(root: &std::path::Path) -> Self {
         Self {

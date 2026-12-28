@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 repository.workspace = true
 
 [dependencies]
@@ -11,6 +12,7 @@ rustclipper-core.workspace = true
 rustclipper-media.workspace = true
 rustclipper-library.workspace = true
 rustclipper-platform.workspace = true
+rustclipper-updater.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -19,8 +21,11 @@ crossbeam-channel.workspace = true
 parking_lot.workspace = true
 chrono.workspace = true
 interprocess = "2"
-fs4 = "0.13"
+fs4.workspace = true
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+
+[features]
+test-server = ["rustclipper-updater/test-server"]
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3"

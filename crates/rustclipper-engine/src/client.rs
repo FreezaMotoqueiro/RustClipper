@@ -26,7 +26,10 @@ impl Client {
             }
             self.stream = None;
             // Só consultas podem ser repetidas sem efeito duplicado.
-            if !matches!(c, Command::Status { .. } | Command::GetSettings | Command::Preview) {
+            if !matches!(
+                c,
+                Command::Status { .. } | Command::GetSettings | Command::Preview | Command::UpdateNotes
+            ) {
                 bail!("a conexão com o mecanismo de captura foi perdida");
             }
         }
@@ -37,15 +40,24 @@ impl Client {
         check(r)
     }
 
-    pub fn status(&mut self, gui: bool) -> Result<Status> {
-        match self.call(&Command::Status { gui })?.0 {
+    pub fn status(&mut self) -> Result<Status> {
+        self.query(false, false)
+    }
+
+    /// Consulta da interface: avisa que ela está aberta e se está exportando.
+    pub fn gui_status(&mut self, busy: bool) -> Result<Status> {
+        self.query(true, busy)
+    }
+
+    fn query(&mut self, gui: bool, busy: bool) -> Result<Status> {
+        match self.call(&Command::Status { gui, busy })?.0 {
             Reply::Status(s) => Ok(*s),
             _ => bail!("resposta inesperada"),
         }
     }
 
     pub fn is_running(&mut self) -> bool {
-        self.status(false).is_ok()
+        self.status().is_ok()
     }
 
     /// Inicia o processo de captura se ele ainda não existir.
@@ -75,7 +87,7 @@ fn check((r, blob): (Reply, Vec<u8>)) -> Result<(Reply, Vec<u8>)> {
 /// Executa outra instância deste programa, independente deste processo.
 pub fn spawn_self(args: &[&str]) -> Result<()> {
     use std::process::{Command as Process, Stdio};
-    let mut c = Process::new(std::env::current_exe()?);
+    let mut c = Process::new(rustclipper_core::process::launcher()?);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(unix)]
     {

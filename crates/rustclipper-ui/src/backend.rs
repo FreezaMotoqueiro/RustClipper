@@ -14,7 +14,7 @@ use rustclipper_media::encoders::Encoder;
 use rustclipper_platform::monitors::Monitor;
 use rustclipper_platform::windows_list::Window;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 pub enum Update {
@@ -27,6 +27,7 @@ pub enum Update {
     AudioApps(Vec<String>),
     Encoders(Vec<Encoder>),
     Interrupted(Vec<Interrupted>),
+    Notes(String),
     Preview(ColorImage),
     /// Falha de um comando; as configurações locais podem ter sido recusadas.
     Failed {
@@ -44,6 +45,17 @@ pub struct Backend {
     preview_until: Arc<Mutex<Option<Instant>>>,
     /// Sem foco, o estado é consultado com menos frequência.
     pub relaxed: Arc<AtomicBool>,
+    jobs: Arc<AtomicU32>,
+}
+
+/// Exportação ou operação de arquivos em andamento. Enquanto existir, uma
+/// atualização não fecha a interface.
+pub struct Working(Arc<AtomicU32>);
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
+    }
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
@@ -69,13 +81,19 @@ impl Backend {
             }
         });
 
-        let (d, t, c, slow) = (dirs.clone(), tx.clone(), ctx.clone(), relaxed.clone());
-        spawn("status", move || poll_status(d, t, c, slow));
+        let jobs = Arc::new(AtomicU32::new(0));
+        let (d, t, c, slow, j) = (dirs.clone(), tx.clone(), ctx.clone(), relaxed.clone(), jobs.clone());
+        spawn("status", move || poll_status(d, t, c, slow, j));
 
         let (d, t, c, until) = (dirs.clone(), tx.clone(), ctx.clone(), preview_until.clone());
         spawn("preview", move || poll_preview(d, t, c, until));
 
-        Self { dirs, ctx, queue, updates: tx, rx, preview_until, relaxed }
+        Self { dirs, ctx, queue, updates: tx, rx, preview_until, relaxed, jobs }
+    }
+
+    pub fn job(&self) -> Working {
+        self.jobs.fetch_add(1, Relaxed);
+        Working(self.jobs.clone())
     }
 
     pub fn send(&self, c: Command) {
@@ -114,6 +132,7 @@ fn execute(client: &mut Client, cmd: &Command, tx: &Sender<Update>) {
             Reply::AudioApps(v) => Update::AudioApps(v.into_iter().map(|a| a.name).collect()),
             Reply::Encoders(v) => Update::Encoders(v),
             Reply::Interrupted(v) => Update::Interrupted(v),
+            Reply::Text(t) if matches!(cmd, Command::UpdateNotes) => Update::Notes(t),
             _ => return,
         },
         Err(e) => {
@@ -124,14 +143,20 @@ fn execute(client: &mut Client, cmd: &Command, tx: &Sender<Update>) {
     let _ = tx.send(update);
 }
 
-fn poll_status(dirs: AppDirs, tx: Sender<Update>, ctx: Context, relaxed: Arc<AtomicBool>) {
+fn poll_status(
+    dirs: AppDirs,
+    tx: Sender<Update>,
+    ctx: Context,
+    relaxed: Arc<AtomicBool>,
+    jobs: Arc<AtomicU32>,
+) {
     let mut client = Client::new(dirs);
     let mut last: Option<Status> = None;
     let mut offline = false;
     loop {
-        let r = client.status(true).or_else(|_| -> Result<Status> {
+        let r = client.gui_status(jobs.load(Relaxed) > 0).or_else(|_| -> Result<Status> {
             client.ensure_running()?;
-            client.status(true)
+            client.gui_status(jobs.load(Relaxed) > 0)
         });
         match r {
             Ok(s) => {
