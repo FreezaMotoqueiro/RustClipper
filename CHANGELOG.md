@@ -26,9 +26,24 @@
 - Galeria: exclusão permanente com `Shift+Delete`, confirmação com a lista e o espaço, `Ctrl+A`,
   `F2`, `F5`, `Ctrl+E`, `Ctrl+Shift+C`, abrir em outro programa e copiar a imagem.
 - O editor tem uma lista para escolher a gravação e abre vídeos de fora da galeria.
+- Página de atalhos com o estado real de cada tecla, teste que mostra o que o sistema entregou,
+  escolha por lista para Print Screen, Super e teclado numérico, e solução de conflitos.
+- No KDE Plasma, uma tecla de outro programa pode ser entregue ao RustClipper com a sua
+  autorização, sempre ou só durante jogos. Com ele fechado ou travado, a ação original acontece.
+- `rustclipper hotkeys`: `status`, `diagnose`, `reconnect`, `conflicts`, `test`, `prioritize`,
+  `restore` e `dispatch`.
 
 ### Correções
 
+- Atalhos globais no KDE Plasma: agora são registrados direto no KDE. Antes falhavam se o
+  programa fosse aberto fora do menu, ignoravam uma combinação trocada no RustClipper e ficavam
+  mudos para sempre se o pedido de autorização fosse fechado uma vez.
+- Os atalhos voltam sozinhos quando o ambiente gráfico ou o portal reinicia, e esperam por ele
+  quando o RustClipper inicia primeiro.
+- Uma tecla presa não repete a ação, e o microfone de falar enquanto pressiona não fica aberto
+  quando a conexão cai, a tela bloqueia ou o computador suspende.
+- Uma combinação antiga inválida não impede mais de salvar outras configurações.
+- Duas consultas simultâneas aos dispositivos de áudio podiam derrubar o processo de captura.
 - Com o codificador abaixo do tempo real, o atraso crescia sem limite e uma gravação iniciada
   depois podia terminar vazia. Agora os quadros repetidos que chegariam tarde são descartados.
 - O primeiro clique direito na galeria fechava o próprio menu, e **Editar** só funcionava depois
@@ -37,6 +52,9 @@
   novo pedido de permissão no Wayland e sem perder quadros da gravação.
 - Avisos do replay sumiam em jogos em tela cheia: o KDE Plasma silencia as notificações comuns
   nessa situação e enquanto a tela é compartilhada.
+- No Wayland, depois de parar uma captura, a próxima gravação ou captura de tela podia ficar
+  esperando para sempre.
+- Um portal do sistema que não responde não prende mais as capturas de tela nem o encerramento.
 - Uma falha ao excluir vários arquivos não impede mais os outros, e cada falha é informada.
 - A prévia reduz o próprio ritmo quando o codificador está no limite.
 
@@ -45,6 +63,7 @@
 - `rustclipper open --page` aceita `record`, `audio`, `video` e `hotkeys`. Os nomes antigos
   `home`, `capture` e `editor` continuam funcionando.
 - As configurações da 0.2.1 são lidas sem conversão, e o que você escolheu nelas é mantido.
+- `status --json` descreve os atalhos com mais detalhes, em `hotkeys.shortcuts`.
 
 ## 0.2.1 (2026-12-28)
 

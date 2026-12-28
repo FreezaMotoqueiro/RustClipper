@@ -1,6 +1,7 @@
 //! Processo de captura: mantém replay e gravações independentes da interface.
 
 pub mod client;
+pub mod dispatch;
 pub mod ipc;
 mod journal;
 mod monitor;

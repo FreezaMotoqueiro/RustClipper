@@ -16,8 +16,8 @@ nem em um computador físico.
 | Teste | Local |
 |---|---|
 | Formatação e clippy sem avisos | passou |
-| Unidade: atualizador 52, core 36, interface 33, mídia 18, plataforma 17, publicação (`xtask`) 14, motor 13, biblioteca 8, aplicativo 1 | 192 de 192 |
-| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia, prévia e imagem sem perda na captura, medidores com sinal conhecido, codificador lento sem acumular atraso | 11 de 11 |
+| Unidade: atualizador 52, core 38, interface 34, plataforma 31, mídia 18, motor 17, publicação (`xtask`) 14, biblioteca 8, aplicativo 1 | 213 de 213 |
+| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia, prévia e imagem sem perda na captura, medidores com sinal conhecido, codificador lento sem acumular atraso | 12 de 12 |
 
 ## Ponta a ponta no Linux
 
@@ -28,7 +28,8 @@ cor de pontos conhecidos.
 |---|---|---|
 | `scripts/e2e.sh` | assistente obrigatório, instância única, replay com histórico parcial, gravação com replay e atalho global, pausa, imagem com e sem replay, dez imagens ao mesmo tempo, monitor inexistente, seleção de área com mouse e teclado e cancelamento, queda e volta do áudio, `kill -9` e recuperação, encerramento com gravação ativa | passou |
 | `scripts/e2e-sources.sh` | monitor, três monitores separados, dois combinados com posição trocada, região, janela, monitor ausente não é trocado por outro, imagem por monitor e de uma área que cruza três | passou |
-| `scripts/e2e-wayland.sh` | portal, PipeWire, replay e gravação no sway, aviso por cima da tela e ausente da imagem, imagem com e sem replay, seleção de área confirmada e cancelada | passou, com uma cópia do xdg-desktop-portal-wlr sem a exigência de GPU |
+| `scripts/e2e-wayland.sh` | portal, PipeWire, replay e gravação no sway, aviso por cima da tela e ausente da imagem, imagem com e sem replay, seleção de área confirmada e cancelada, captura ligada de novo três vezes | passou, com uma cópia do xdg-desktop-portal-wlr sem a exigência de GPU |
+| `scripts/e2e-plasma.py` | KWin 6.6.4 real sem monitor, com teclas reais: início antes do KWin, tecla presa, troca de combinação, mudança nas telas do KDE, KWin reiniciado, conflito, prioridade com o processo aberto, morto e travado, devolução da tecla, aviso por cima da tela aceito | passou, em Ubuntu 26.04 |
 
 ### Avisos, capturas e editor
 
@@ -39,6 +40,8 @@ cor de pontos conhecidos.
 | Aviso de gravação iniciada, imagem salva (com contador) e aviso de teste | conferido na tela |
 | `Avisos dentro da gravação`: mostrar, ocultar, só som e outro monitor, com um monitor só | só **mostrar** desenhou o aviso |
 | Aviso com a janela minimizada e outra em primeiro plano | apareceu, o foco não mudou e o clique chegou à janela de baixo |
+| Aviso de teste no KWin 5.27 sem monitor | apareceu no canto, em uma foto feita pelo próprio KWin |
+| Portal que não responde | a imagem desiste em 2 minutos e o programa fecha em 5 s; antes, esperava sem fim |
 | Método **Sistema** | uma chamada a `org.freedesktop.Notifications`; sem servidor real de notificações |
 | Copiar, salvar e copiar, JPEG e WebP | lidos de volta com `xclip` e ImageMagick |
 | Imagem sem replay | 10 a 23 ms para obter, 0,16 a 0,22 s até o arquivo |
@@ -49,6 +52,16 @@ Plasma. O som foi tocado em uma saída virtual e não foi ouvido.
 A interface da 0.2.1 foi conferida visualmente em X11 virtual: assistente, todas as páginas,
 galeria, player, editor, prévia de GIF e exportação precisa com recorte, cujo
 arquivo foi decodificado.
+
+### Atalhos no Plasma
+
+Além do script, no mesmo KWin: Print, F13, Pause, Scroll Lock, teclado numérico, Super+F10,
+Ctrl+Shift+1 e teclado ABNT2; portal do KDE com queda e volta; conflito resolvido pela interface;
+0,00 s de CPU em 20 s parado; 10 ms do despachante até a ação. O `Print` do Spectacle foi conferido
+com um programa no lugar dele, porque o Spectacle não abre sem placa de vídeo.
+
+Não testado: Plasma em computador real, captura de imagem pelo portal do KDE, GNOME, Hyprland,
+Flatpak, suspensão e bloqueio de tela reais.
 
 ### Interface nova
 

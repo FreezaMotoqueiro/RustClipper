@@ -1,7 +1,8 @@
 //! Início do processo de captura e atendimento dos clientes.
 
+use crate::dispatch::Press;
 use crate::ipc;
-use crate::protocol::{Command, Reply};
+use crate::protocol::{Command, HotkeyRequest, Reply};
 use crate::state::{Engine, Msg, Shared};
 use anyhow::{Context, Result, bail};
 use crossbeam_channel::{Sender, bounded, unbounded};
@@ -128,19 +129,35 @@ fn serve(mut s: interprocess::local_socket::Stream, tx: Sender<Msg>, shared: Arc
             Command::AudioDevices => Reply::AudioDevices(rustclipper_media::audio::devices()),
             Command::AudioApps => Reply::AudioApps(rustclipper_platform::audio_apps::list()),
             Command::Encoders => Reply::Encoders(shared.encoders.lock().clone()),
-            other => {
-                let (rtx, rrx) = bounded(1);
-                if tx.send(Msg::Command(other, rtx)).is_err() {
-                    return;
-                }
-                match rrx.recv() {
-                    Ok(r) => r,
-                    Err(_) => Reply::Error("o RustClipper está sendo encerrado".into()),
+            Command::HotkeyDispatch { action, id, deadline_ms, alternative } => {
+                let in_game = shared.in_game();
+                let press = Press { action: &action, id: &id, deadline_ms, alternative, in_game };
+                Reply::Dispatched(shared.desk.press(&press))
+            }
+            Command::Hotkeys(r) => {
+                let reply = shared.desk.request(&r);
+                let policy = matches!(r, HotkeyRequest::Redirect(_) | HotkeyRequest::Restore(_));
+                if policy && matches!(reply, Reply::Ok) {
+                    // O motor guarda a preferência na configuração.
+                    forward(&tx, Command::Hotkeys(r))
+                } else {
+                    reply
                 }
             }
+            other => forward(&tx, other),
         };
         if ipc::send_reply(&mut s, &reply, &[]).is_err() {
             return;
         }
     }
+}
+
+/// Entrega o comando ao motor e espera a resposta.
+fn forward(tx: &Sender<Msg>, c: Command) -> Reply {
+    let (rtx, rrx) = bounded(1);
+    let closing = || Reply::Error("o RustClipper está sendo encerrado".into());
+    if tx.send(Msg::Command(c, rtx)).is_err() {
+        return closing();
+    }
+    rrx.recv().unwrap_or_else(|_| closing())
 }

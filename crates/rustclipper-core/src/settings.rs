@@ -4,7 +4,7 @@
 use crate::level::GAIN_MAX;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -70,6 +70,16 @@ choice!(
 choice!(
     /// O que fazer com um aviso que apareceria dentro da gravação.
     CaptureGuard { Show, Hide, SoundOnly, OtherMonitor }
+);
+
+choice!(
+    /// Quem registra os atalhos globais. O automático escolhe pelo ambiente.
+    HotkeyBackend { Auto, Kde, Portal, X11 }
+);
+choice!(
+    /// Quando uma tecla redirecionada vai para o RustClipper, e não para a ação
+    /// que a usava antes. `Disabled` desliga todos os atalhos globais.
+    HotkeyPriority { Normal, WhileRunning, InGames, Disabled }
 );
 
 impl PreviewQuality {
@@ -404,8 +414,32 @@ pub struct Settings {
     pub detect_games: bool,
     /// Ação -> combinação ("Ctrl+Shift+KeyR"). Texto vazio desativa.
     pub hotkeys: BTreeMap<String, String>,
+    pub hotkey_options: HotkeyOptions,
     pub games: Vec<GameProfile>,
     pub updates: Updates,
+}
+
+/// Comportamento dos atalhos globais. Nada aqui altera atalhos de outros
+/// programas: isso só acontece quando o usuário autoriza cada tecla.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeyOptions {
+    pub backend: HotkeyBackend,
+    pub priority: HotkeyPriority,
+    /// Ações que podem ter preferência.
+    pub prioritized: BTreeSet<String>,
+}
+
+impl HotkeyOptions {
+    /// Se uma tecla redirecionada deve executar a ação do RustClipper agora.
+    pub fn takes(&self, action: &str, in_game: bool) -> bool {
+        let now = match self.priority {
+            HotkeyPriority::WhileRunning => true,
+            HotkeyPriority::InGames => in_game,
+            HotkeyPriority::Normal | HotkeyPriority::Disabled => false,
+        };
+        now && self.prioritized.contains(action)
+    }
 }
 
 /// Preferências do atualizador. Nenhuma delas afeta a verificação dos
@@ -634,6 +668,7 @@ impl Default for Settings {
             interface: Interface::default(),
             detect_games: true,
             hotkeys: HOTKEY_ACTIONS.iter().map(|(a, k)| (a.to_string(), k.to_string())).collect(),
+            hotkey_options: HotkeyOptions::default(),
             games: vec![],
             updates: Updates::default(),
         }
@@ -857,6 +892,7 @@ impl Settings {
             }
         }
         self.hotkeys.retain(|k, _| HOTKEY_ACTIONS.iter().any(|(a, _)| a == k));
+        self.hotkey_options.prioritized.retain(|k| HOTKEY_ACTIONS.iter().any(|(a, _)| a == k));
         fixed
     }
 
@@ -1025,6 +1061,38 @@ mod tests {
         assert_eq!(l.settings, s, "volta para a última versão válida");
         assert!(!l.warnings.is_empty());
         assert!(path.with_extension("toml.invalid").exists());
+    }
+
+    #[test]
+    fn hotkey_options_migrate_without_changing_the_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        // Arquivo da 0.2.1, com uma tecla trocada e outra desligada.
+        let old = "schema = 1\n[hotkeys]\nsave_replay = \"Alt+F10\"\nscreenshot = \"\"\n";
+        std::fs::write(&path, old).unwrap();
+        let mut s = load(&path).settings;
+        assert_eq!((s.hotkeys["save_replay"].as_str(), s.hotkeys["screenshot"].as_str()), ("Alt+F10", ""));
+        assert_eq!(s.hotkey_options, HotkeyOptions::default());
+        assert_eq!(s.hotkey_options.priority, HotkeyPriority::Normal);
+        s.hotkey_options.priority = HotkeyPriority::InGames;
+        s.hotkey_options.prioritized = ["screenshot".into(), "inventada".into()].into();
+        s.validate();
+        save(&path, &s).unwrap();
+        let s = load(&path).settings;
+        assert_eq!(s.hotkey_options.prioritized.iter().collect::<Vec<_>>(), ["screenshot"]);
+        assert_eq!(s.hotkeys["save_replay"], "Alt+F10");
+    }
+
+    #[test]
+    fn priority_applies_only_to_chosen_actions() {
+        let mut o = HotkeyOptions { prioritized: ["screenshot".into()].into(), ..Default::default() };
+        assert!(!o.takes("screenshot", true), "normal");
+        o.priority = HotkeyPriority::WhileRunning;
+        assert!(o.takes("screenshot", false) && !o.takes("save_replay", false));
+        o.priority = HotkeyPriority::InGames;
+        assert!(o.takes("screenshot", true) && !o.takes("screenshot", false));
+        o.priority = HotkeyPriority::Disabled;
+        assert!(!o.takes("screenshot", true));
     }
 
     #[test]

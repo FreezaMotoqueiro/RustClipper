@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod hotkeys;
 mod logging;
 
 use anyhow::{Result, bail};
@@ -69,6 +70,11 @@ enum Cmd {
     Microphone {
         #[arg(value_parser = ["on", "off", "toggle"], default_value = "toggle")]
         state: String,
+    },
+    /// Atalhos globais: estado, teste e prioridade.
+    Hotkeys {
+        #[command(subcommand)]
+        action: hotkeys::HotkeysCmd,
     },
     /// Mostra o estado atual.
     Status {
@@ -166,6 +172,7 @@ fn run(cli: Cli) -> Result<()> {
             // Quem abriu este processo não lê a saída de erro.
             return rustclipper_ui::select_region().inspect_err(|e| tracing::error!("{e:#}"));
         }
+        Cmd::Hotkeys { action } => return hotkeys::run(action, &dirs),
         Cmd::SelfCheck => {
             logging::init(&dirs.logs(), "verificacao")?;
             return rustclipper_engine::self_check(&dirs);

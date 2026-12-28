@@ -106,7 +106,13 @@ f=$(head -1 "$work/area.txt")
 sleep 6
 "$bin" replay save --seconds 3; "$bin" recording start; sleep 3; "$bin" recording stop; sleep 1
 "$bin" replay disable; sleep 1
-f=$("$bin" screenshot); red "$f"
+f=$(timeout 20 "$bin" screenshot) || fail "o portal não respondeu depois do fim da captura"; red "$f"
+for _ in 1 2; do
+    "$bin" replay enable
+    for _ in $(seq 50); do "$bin" status --json | grep -q '"phase": "Capturing"' && break; sleep 0.1; done
+    "$bin" status --json | grep -q '"phase": "Capturing"' || fail "a captura não voltou"
+    "$bin" replay disable; sleep 0.5
+done
 "$bin" quit; wait "$daemon"
 grep "imagem da tela" "$log"
 grep "captura iniciada" "$RUSTCLIPPER_HOME/state/logs/captura.log"

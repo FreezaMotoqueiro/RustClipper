@@ -19,8 +19,15 @@
 
 - No Wayland só o usuário escolhe a tela, na janela do sistema. O modo região
   existe no Windows e no X11.
-- Atalhos globais no Wayland dependem do portal GlobalShortcuts. KDE Plasma e
-  GNOME recentes oferecem; outros ambientes podem não oferecer.
+- Atalhos globais no Wayland dependem do ambiente. No KDE Plasma o RustClipper usa o
+  KGlobalAccel. Nos outros e no Flatpak usa o portal GlobalShortcuts, que o GNOME e o Hyprland
+  recentes oferecem e outros podem não oferecer.
+- Só no KDE Plasma uma tecla de outro programa pode ser entregue ao RustClipper. Bloqueio de
+  tela, energia, acessibilidade e atalhos que o próprio compositor não libera continuam do sistema.
+- Falar enquanto pressiona não funciona com uma tecla tirada de outro programa: o KDE avisa
+  quando ela desce, mas não quando sobe.
+- Se o RustClipper for desinstalado sem devolver uma tecla, ela para de funcionar até ser
+  configurada de novo em Configurações do Sistema > Atalhos.
 - No Wayland os avisos próprios usam o protocolo `wlr-layer-shell`, que o KDE Plasma, o sway e o
   Hyprland têm. O GNOME não tem, e lá são usadas as notificações do sistema, que ele e o Plasma
   podem silenciar em tela cheia.

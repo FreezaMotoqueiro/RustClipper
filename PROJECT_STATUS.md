@@ -35,10 +35,12 @@ da galeria, ainda não lançados.
 | Áudio do sistema | [CONCLUÍDO E TESTADO] |
 | Microfone físico, áudio por aplicativo, filtros, apertar para falar | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Atalhos globais no X11 | [CONCLUÍDO E TESTADO] |
-| Atalhos pelo portal e no Windows | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
+| Atalhos no KDE Plasma pelo KGlobalAccel, reconexão, conflitos e prioridade | [CONCLUÍDO E TESTADO] no KWin 6.6 sem monitor; Plasma em computador real, pendente |
+| Atalhos pelo portal | registro e reconexão testados com o portal do KDE; GNOME, Hyprland e Flatpak pendentes |
+| Atalhos no Windows | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Bandeja | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
-| Avisos por cima da tela no X11 e no Wayland (sway) | [IMPLEMENTADO E TESTADO] |
-| Avisos por cima da tela no Plasma e sobre jogos | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
+| Avisos por cima da tela no X11, no sway e no KWin sem monitor | [IMPLEMENTADO E TESTADO] |
+| Avisos por cima da tela no Plasma em computador real e sobre jogos | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Captura de tela com e sem replay, por monitor e de área, X11 e sway | [IMPLEMENTADO E TESTADO] |
 | Captura de tela no Plasma e com escala fracionada | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Abrir qualquer gravação no editor na primeira vez | [CORRIGIDO E TESTADO] |

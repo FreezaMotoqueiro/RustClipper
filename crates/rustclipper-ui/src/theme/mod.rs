@@ -39,6 +39,7 @@ pub const ACCENT_FILL_HOVER: Color32 = rgb(0xB54343);
 pub const RECORDING: Color32 = rgb(0xFF4545);
 pub const SUCCESS: Color32 = rgb(0x55B982);
 pub const WARNING: Color32 = rgb(0xE8AE44);
+pub const INFO: Color32 = rgb(0x6FA8DC);
 pub const ERROR: Color32 = rgb(0xF05454);
 pub const AUDIO_GREEN: Color32 = rgb(0x62D676);
 pub const AUDIO_YELLOW: Color32 = rgb(0xE6D24A);

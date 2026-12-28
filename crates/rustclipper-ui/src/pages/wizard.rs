@@ -144,9 +144,6 @@ impl Wizard {
                 video::file_card(ui, core);
             }
             8 => theme::card(ui, "", |ui| {
-                if core.is_wayland() {
-                    ui.label(theme::muted(tr("hotkey.wayland")));
-                }
                 hotkey_field::list(
                     ui,
                     core,

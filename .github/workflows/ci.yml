@@ -125,6 +125,14 @@ jobs:
           mv packaging/arch/*.pkg.tar.zst dist/
           pacman -U --noconfirm dist/*.pkg.tar.zst
           rustclipper --version | grep -F "$version"
+      - name: Atalhos globais no KDE Plasma
+        run: |
+          pacman -S --noconfirm --needed kwin dbus procps-ng
+          # O contêiner não tem a permissão de prioridade que o KWin pede.
+          setcap -r /usr/bin/kwin_wayland || true
+          su construtor -c 'dbus-run-session -- scripts/e2e-plasma.py /usr/bin/rustclipper'
+      - name: Remover o pacote
+        run: |
           pacman -R --noconfirm rustclipper
           test ! -e /usr/bin/rustclipper
       - name: Atualização de ponta a ponta com chave de teste

@@ -55,8 +55,34 @@ recuperar o arquivo na próxima vez.
 | Ligar ou desligar replay | Ctrl+Shift+I |
 
 Existem mais ações sem atalho definido, como salvar 15, 30, 60 ou 300 segundos.
-Todos mudam em **Captura > Atalhos**. No Wayland, o ambiente pode pedir confirmação e
-ter a palavra final sobre a combinação.
+Todos mudam em **Captura > Atalhos**, que também abre em **Configurações > Atalhos**. A página
+mostra o estado real de cada um:
+
+| Estado | O que fazer |
+|---|---|
+| Ativo | nada |
+| Em uso por outro programa | **Resolver** mostra as opções |
+| Alterado no sistema | a tecla foi trocada nas telas do KDE; **Usar a minha** volta para a do RustClipper |
+| Reconectando | esperar; os atalhos voltam sozinhos |
+| Aguardando sua autorização | responder à janela do sistema |
+
+**Testar atalhos** mostra o que o sistema entregou sem executar a ação. A janela não recebe
+Print Screen, Super nem distingue o teclado numérico: para essas teclas use o botão de lista.
+
+### Quando outro programa usa a tecla
+
+No KDE Plasma, **Resolver > Usar no RustClipper** faz o KDE entregar a tecla ao RustClipper. É uma
+mudança gravada no KDE, feita só quando você pede:
+
+- com o RustClipper aberto, ele executa a ação dele;
+- com ele fechado, travado ou no modo **Normal**, a ação original acontece, como abrir o Spectacle;
+- **Devolver a tecla** desfaz tudo. Faça isso antes de desinstalar.
+
+Em **Priorizar atalhos do RustClipper** você escolhe quando isso vale: sempre que ele estiver
+aberto, só durante jogos ou nunca. **Desativado** desliga todos os atalhos globais.
+
+Nos outros ambientes, escolha outra combinação ou mude a do outro programa. No Wayland fora do
+KDE, o ambiente pede confirmação e tem a palavra final sobre a combinação.
 
 ## Capturas de tela
 
@@ -177,8 +203,22 @@ rustclipper quit
 rustclipper update check          # também: status, download, install, install-on-exit, cancel, skip, later
 ```
 
-Se o ambiente não oferecer atalhos globais, associe `rustclipper replay save` a uma
-tecla nas configurações dele.
+Para os atalhos globais:
+
+```sh
+rustclipper hotkeys status                   # estado de cada tecla
+rustclipper hotkeys diagnose                 # relatório para um pedido de ajuda
+rustclipper hotkeys reconnect
+rustclipper hotkeys conflicts
+rustclipper hotkeys test save-replay         # espera a tecla, sem executar
+rustclipper hotkeys prioritize screenshot    # KDE: recebe a tecla de outro programa
+rustclipper hotkeys restore screenshot       # KDE: devolve a tecla
+rustclipper hotkeys dispatch save-replay
+```
+
+Se o ambiente não oferecer atalhos globais, associe `rustclipper hotkeys dispatch save-replay` a
+uma tecla nas configurações dele. Para ter uma alternativa quando o RustClipper estiver fechado,
+escreva o programa depois de `--`: `rustclipper hotkeys dispatch screenshot -- spectacle -r`.
 
 ## Quando algo falha
 
