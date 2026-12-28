@@ -4,6 +4,10 @@ param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Scree
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 $ui = [System.Windows.Automation.AutomationElement]
+Add-Type -Namespace Teste -Name Win32 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+'@
 $New = { param($p, $v) New-Object System.Windows.Automation.PropertyCondition($p, $v) }
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\RustClipper'
 $exe = Join-Path $dir 'RustClipper.exe'
@@ -33,6 +37,13 @@ function Shot([string]$Name) {
     $g = [System.Drawing.Graphics]::FromImage($image)
     $g.CopyFromScreen(0, 0, 0, 0, $image.Size)
     $image.Save((Join-Path $Screens ('{0:d2}-{1}.png' -f $script:count, $Name)))
+    # TEMPORÁRIO
+    $r = (Window).Current.BoundingRectangle
+    if ($r.Width -gt 0) {
+        $crop = $image.Clone((New-Object System.Drawing.Rectangle ([int]$r.X), ([int]$r.Y), ([int]$r.Width), ([int]$r.Height)), $image.PixelFormat)
+        $m = New-Object IO.MemoryStream; $crop.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+        Write-Host "IMG $Name $([Convert]::ToBase64String($m.ToArray()))"
+    }
     $g.Dispose(); $image.Dispose()
 }
 # Janela de instalador aberta agora: o desinstalador é outro processo.
@@ -44,19 +55,17 @@ function Find([string]$Pattern) {
     $w = Window
     if (-not $w) { return }
     $w.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) |
-        Where-Object { ($_.Current.Name -replace '&') -match $Pattern -and $_.Current.IsEnabled } | Select-Object -First 1
+        Where-Object { ($_.Current.Name -replace '&') -match $Pattern -and $_.Current.ClassName -eq 'Button' -and $_.Current.IsEnabled } | Select-Object -First 1
 }
 function Click([string]$Pattern) {
     $e = WaitFor $Pattern { Find $Pattern }
-    $p = $null
-    foreach ($kind in 'InvokePattern', 'SelectionItemPattern', 'TogglePattern') {
-        $id = ("System.Windows.Automation.$kind" -as [type])::Pattern
-        if ($e.TryGetCurrentPattern($id, [ref]$p)) {
-            switch ($kind) { InvokePattern { $p.Invoke() } SelectionItemPattern { $p.Select() } TogglePattern { $p.Toggle() } }
-            return
-        }
-    }
-    throw "$Pattern não pode ser clicado"
+    $handle = [IntPtr]$e.Current.NativeWindowHandle
+    if ($handle -eq [IntPtr]::Zero) { throw "$Pattern não é um controle do Windows" }
+    # BM_CLICK, o mesmo que clicar; só funciona com a janela ativa.
+    $null = [Teste.Win32]::SetForegroundWindow([IntPtr](Window).Current.NativeWindowHandle)
+    Start-Sleep -Milliseconds 300
+    $null = [Teste.Win32]::PostMessage($handle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
 }
 
 Write-Host '== instalar pelas telas'
