@@ -1,8 +1,9 @@
 //! Assistente da primeira execução. Nada é capturado antes da conclusão.
 
-use super::capture;
 use super::replay::{duration_card, storage_card};
-use super::settings::startup_rows;
+use super::settings::{folder_row, startup_rows};
+use super::{audio, source, video};
+use crate::components::mixer;
 use crate::core::{Core, name};
 use crate::{hotkey_field, theme};
 use eframe::egui::*;
@@ -29,7 +30,7 @@ impl Wizard {
         ui.horizontal(|ui| {
             let logo = core.logo(ui.ctx());
             ui.add(Image::new((logo, vec2(30.0, 30.0))));
-            ui.label(theme::bold(rustclipper_core::APP_NAME, 18.0));
+            ui.label(theme::bold(rustclipper_core::APP_NAME, theme::size::APP));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(theme::muted(format!("{} / {STEPS}", self.step + 1)));
             });
@@ -83,7 +84,36 @@ impl Wizard {
                     });
                 }
             }),
-            1 => {
+            1 => theme::card(ui, "", |ui| {
+                if core.is_wayland() {
+                    ui.label(tr("wizard.portal"));
+                    if ui.button(tr("wizard.authorize")).clicked() {
+                        core.backend.send(Command::SetReplay(Some(true)));
+                    }
+                    ui.label(super::record::state(&core.status).1);
+                } else {
+                    ui.horizontal(|ui| {
+                        theme::dot(ui, theme::SUCCESS);
+                        ui.label(tr("wizard.no_portal"));
+                    });
+                }
+            }),
+            2 => theme::card(ui, "", |ui| {
+                source::pick(ui, core);
+                theme::divider(ui);
+                if core.is_wayland() {
+                    theme::toggle_row(ui, tr("capture.cursor"), "", &mut core.settings.capture.cursor);
+                } else {
+                    source::options(ui, core);
+                }
+            }),
+            3 => theme::card(ui, "", |ui| {
+                audio::devices(ui, core);
+                theme::divider(ui);
+                mixer::quick(ui, core, "system");
+                mixer::quick(ui, core, "mic");
+            }),
+            4 => {
                 theme::card(ui, tr("diag.encoders"), |ui| {
                     if !core.status.encoders_ready {
                         ui.horizontal(|ui| {
@@ -99,33 +129,20 @@ impl Wizard {
                         });
                     }
                 });
-                capture::encoder_card(ui, core);
+                video::encoder_card(ui, core);
             }
-            2 => capture::source_card(ui, core),
-            3 => theme::card(ui, "", |ui| {
-                if core.is_wayland() {
-                    ui.label(tr("wizard.portal"));
-                    if ui.button(tr("wizard.authorize")).clicked() {
-                        core.backend.send(Command::SetReplay(Some(true)));
-                    }
-                    ui.label(super::home::state(&core.status).1);
-                } else {
-                    ui.horizontal(|ui| {
-                        theme::dot(ui, theme::SUCCESS);
-                        ui.label(tr("wizard.no_portal"));
-                    });
-                }
-            }),
-            4 => capture::audio_card(ui, core),
             5 => {
-                capture::video_card(ui, core);
-                capture::quality_card(ui, core);
+                video::video_card(ui, core);
+                video::quality_card(ui, core);
             }
             6 => {
                 duration_card(ui, core);
                 storage_card(ui, core);
             }
-            7 => capture::storage_card(ui, core),
+            7 => {
+                theme::card(ui, "", |ui| folder_row(ui, core));
+                video::file_card(ui, core);
+            }
             8 => theme::card(ui, "", |ui| {
                 if core.is_wayland() {
                     ui.label(theme::muted(tr("hotkey.wayland")));

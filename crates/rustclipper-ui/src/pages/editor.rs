@@ -1,6 +1,6 @@
-use super::capture::crop_box;
 use super::export::Export;
 use super::player::{Video, capture_frame, rate, transport};
+use super::source::crop_box;
 use crate::core::{Core, Page};
 use crate::theme;
 use anyhow::Result;
@@ -125,8 +125,17 @@ impl Project {
         self.keys(ui);
         self.skip_removed();
         ui.horizontal(|ui| {
-            ui.heading(tr("nav.editor"));
-            ui.add(Label::new(theme::muted(self.item.file_name())).truncate());
+            if ui.button(tr("common.back")).clicked() {
+                core.page = Page::Gallery;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let kept = self.timeline.kept().to_vec();
+                self.export.button(ui, core, &self.item, &self.info, &kept, self.crop);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.label(theme::bold(tr("nav.editor"), theme::size::BODY));
+                    ui.add(Label::new(theme::muted(self.item.file_name())).truncate());
+                });
+            });
         });
         Panel::right("export")
             .exact_size(310.0)
@@ -143,7 +152,7 @@ impl Project {
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
             let h = (ui.available_height() - 244.0).max(120.0);
             let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-            ui.painter().rect_filled(area, 8.0, Color32::BLACK);
+            ui.painter().rect_filled(area, theme::radius::PANEL, Color32::BLACK);
             let shown = self.video.draw(ui, area);
             if let (Some(c), Some(img)) = (&mut self.crop, shown) {
                 crop_box(ui, img, c, (self.info.width, self.info.height));
@@ -226,7 +235,7 @@ impl Project {
         ui.horizontal(|ui| {
             transport(ui, &mut self.video);
             let pos = self.video.player.position();
-            ui.label(precise(pos));
+            theme::digits(ui, &precise(pos), FontId::proportional(theme::size::SECONDARY), theme::TEXT);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 rate(ui, &mut self.video);
                 self.video.volume_control(ui);
@@ -245,7 +254,7 @@ impl Project {
             let x = |t: i64| rect.left() + (t as f64 / d as f64) as f32 * rect.width();
             let t = |x: f32| (((x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64 * d as f64) as i64;
             let p = ui.painter().clone();
-            p.rect_filled(rect, 6.0, theme::CARD);
+            p.rect_filled(rect, theme::radius::PANEL, theme::PANEL2);
             let cell = rect.width() / STRIP as f32;
             for (i, s) in self.strip.iter().enumerate() {
                 if let Some(s) = s {
@@ -313,7 +322,7 @@ impl Project {
             }
             let whole = self.mark_in == 0 && self.mark_out == self.timeline.duration;
             ui.add_enabled_ui(!whole, |ui| {
-                if theme::primary(ui, tr("editor.keep")).clicked() {
+                if ui.button(tr("editor.keep")).clicked() {
                     self.timeline.keep_only(self.selection());
                     (self.mark_in, self.mark_out) = (0, self.timeline.duration);
                 }
@@ -327,9 +336,12 @@ impl Project {
             if ui.add_enabled(self.timeline.can_redo(), Button::new(tr("editor.redo"))).clicked() {
                 self.timeline.redo();
             }
-            ui.spacing_mut().slider_width = 80.0;
             ui.label(theme::muted(tr("editor.zoom")));
-            ui.add(Slider::new(&mut self.zoom, 1.0..=20.0).logarithmic(true).show_value(false));
+            // Curva exponencial: cada trecho do controle multiplica o zoom igualmente.
+            let mut e = self.zoom.log(20.0);
+            if theme::slider(ui, &mut e, 90.0, tr("editor.zoom")).changed() {
+                self.zoom = 20.0_f32.powf(e);
+            }
         });
         ui.horizontal(|ui| {
             let sel = format!("{} a {}", precise(self.mark_in), precise(self.mark_out));

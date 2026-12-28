@@ -1,13 +1,14 @@
 //! Fontes de áudio, filtros e mixagem dentro do pipeline de captura.
 
 use crate::gstutil::{child, has, try_set};
+use crate::meter::{self, MASTER, Meters, Strip};
 use anyhow::{Context, Result, bail};
 use gst::prelude::*;
-use parking_lot::Mutex;
 use rustclipper_core::settings::{AudioCodec, MicFilters};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Device {
@@ -84,6 +85,8 @@ pub enum Input {
 pub struct SourceSpec {
     /// Chave curta e única: `system`, `mic`, `app0`...
     pub key: String,
+    /// Canal do mixer: `system`, `mic` ou `app:Nome`.
+    pub channel: String,
     pub title: String,
     pub input: Input,
     pub volume: f64,
@@ -131,6 +134,15 @@ impl AudioPlan {
             );
         }
         Ok(out)
+    }
+
+    /// Só a mixagem, sem codificador, para os medidores.
+    pub fn describe_silent(&self) -> String {
+        let caps = raw_caps(self.sample_rate);
+        format!(
+            "audiotestsrc is-live=true wave=silence samplesperbuffer=480 ! {caps} ! mix0. \
+             audiomixer name=mix0 latency=40000000 ! {caps} ! fakesink sync=false"
+        )
     }
 }
 
@@ -216,9 +228,6 @@ fn build_input(input: &Input) -> Result<gst::Element> {
     }
 }
 
-/// Níveis (pico em dBFS) por fonte, para os medidores da interface.
-pub type Levels = Arc<Mutex<BTreeMap<String, f64>>>;
-
 /// Fontes ligadas ao pipeline. Cada uma vive em seu próprio `Bin` e pode ser
 /// removida ou religada sem interromper a gravação.
 pub struct Sources {
@@ -228,19 +237,39 @@ pub struct Sources {
     /// mixagem, porque o arquivo em andamento já tem as faixas definidas.
     own_tracks: usize,
     attached: BTreeMap<String, gst::Bin>,
+    strips: BTreeMap<String, Arc<Strip>>,
+    pub meters: Meters,
     pub errors: BTreeMap<String, String>,
 }
 
 impl Sources {
-    pub fn new(pipeline: &gst::Pipeline, plan: AudioPlan) -> Self {
-        let own_tracks = plan.tracks().len() - 1;
-        Self {
+    pub fn new(pipeline: &gst::Pipeline, plan: AudioPlan) -> Result<Self> {
+        let own_tracks = plan.tracks().len().saturating_sub(1);
+        let meters = Meters::default();
+        let master = Strip::new(1.0, false);
+        master.connected.store(true, Relaxed);
+        let mix: gst::Element = child(pipeline, "mix0")?;
+        meter::observe(&mix.static_pad("src").context("saída da mixagem")?, master.clone())?;
+        meters.insert(MASTER, MASTER, master);
+        let mut me = Self {
             pipeline: pipeline.clone(),
             plan,
             own_tracks,
             attached: BTreeMap::new(),
+            strips: BTreeMap::new(),
+            meters,
             errors: BTreeMap::new(),
+        };
+        for s in me.plan.sources.clone() {
+            me.strip(&s);
         }
+        Ok(me)
+    }
+
+    fn strip(&mut self, s: &SourceSpec) {
+        let strip = Strip::new(s.volume, s.muted);
+        self.meters.insert(&s.key, &s.channel, strip.clone());
+        self.strips.insert(s.key.clone(), strip);
     }
 
     pub fn contains(&self, key: &str) -> bool {
@@ -248,6 +277,7 @@ impl Sources {
     }
 
     pub fn add(&mut self, spec: SourceSpec) {
+        self.strip(&spec);
         self.plan.sources.push(spec);
         self.attach_missing();
     }
@@ -261,6 +291,7 @@ impl Sources {
             match self.attach(i, s) {
                 Ok(bin) => {
                     self.errors.remove(&s.key);
+                    self.connected(&s.key, true);
                     self.attached.insert(s.key.clone(), bin);
                 }
                 Err(e) => {
@@ -276,8 +307,8 @@ impl Sources {
         let chain = gst::parse::bin_from_description(
             &format!(
                 "queue name=in leaky=downstream max-size-time=500000000 max-size-buffers=0 \
-                 max-size-bytes=0 ! audioconvert ! audioresample ! {caps} ! {} volume name=vol \
-                 ! level name=lvl interval=100000000 ! tee name=t allow-not-linked=true",
+                 max-size-bytes=0 ! audioconvert ! audioresample ! {caps} ! {} identity name=strip \
+                 ! {caps} ! tee name=t allow-not-linked=true",
                 filter_chain(&s.filters, self.plan.sample_rate)
             ),
             false,
@@ -288,9 +319,8 @@ impl Sources {
         let inner = child::<gst::Element>(&chain, "in")?.static_pad("sink").context("pad")?;
         chain.add_pad(&gst::GhostPad::with_target(&inner)?)?;
         input.link(&chain)?;
-        let vol: gst::Element = child(&chain, "vol")?;
-        vol.set_property("volume", s.volume);
-        vol.set_property("mute", s.muted);
+        let out = child::<gst::Element>(&chain, "strip")?.static_pad("src").context("pad")?;
+        meter::install(&out, self.strips.get(&s.key).context("canal")?.clone())?;
         let tee: gst::Element = child(&chain, "t")?;
 
         let mut mixers = vec![0];
@@ -348,42 +378,14 @@ impl Sources {
         if let Some(bin) = self.attached.remove(&key) {
             self.remove(&bin);
         }
+        self.connected(&key, false);
         self.errors.insert(key.clone(), error.to_string());
         Some(key)
     }
 
-    pub fn set_muted(&mut self, key: &str, muted: bool) {
-        for s in self.plan.sources.iter_mut().filter(|s| s.key == key) {
-            s.muted = muted;
-        }
-        if let Some(v) = self.attached.get(key).and_then(|b| b.by_name("vol")) {
-            v.set_property("mute", muted);
+    fn connected(&self, key: &str, on: bool) {
+        if let Some(s) = self.strips.get(key) {
+            s.connected.store(on, Relaxed);
         }
     }
-
-    pub fn set_volume(&mut self, key: &str, volume: f64) {
-        for s in self.plan.sources.iter_mut().filter(|s| s.key == key) {
-            s.volume = volume;
-        }
-        if let Some(v) = self.attached.get(key).and_then(|b| b.by_name("vol")) {
-            v.set_property("volume", volume);
-        }
-    }
-}
-
-/// Extrai o pico de uma mensagem do elemento `level`.
-pub fn peak_from(msg: &gst::message::Element) -> Option<(String, f64)> {
-    let s = msg.structure().filter(|s| s.name() == "level")?;
-    let mut parent = msg.src()?.parent();
-    let key = loop {
-        let p = parent?;
-        if let Some(k) = p.name().strip_prefix("audio-") {
-            break k.to_string();
-        }
-        parent = p.parent();
-    };
-    #[allow(deprecated)] // `level` publica GValueArray
-    let peaks = s.get::<gst::glib::ValueArray>("peak").ok()?;
-    let max = peaks.iter().filter_map(|v| v.get::<f64>().ok()).fold(f64::NEG_INFINITY, f64::max);
-    Some((key, max.max(-100.0)))
 }

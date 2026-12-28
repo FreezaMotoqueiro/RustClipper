@@ -1,15 +1,16 @@
-use super::home::{tile, tile_height};
+use super::player::Content;
 use super::{date, paint_fit};
-use crate::core::{Core, Page, name};
-use crate::theme;
-use anyhow::{Context as _, Result};
+use crate::components::clips::{tile, tile_height};
+use crate::components::media::{Act, Media};
+use crate::core::Core;
+use crate::theme::{self, Icon, size};
 use eframe::egui::*;
 use rustclipper_core::estimate::{clock, human_bytes};
 use rustclipper_core::i18n::{tr, tr_dyn, tr_with};
 use rustclipper_core::naming::MediaKind;
+use rustclipper_core::settings::Interface;
 use rustclipper_library::{Item, Query, Sort};
 use std::collections::HashSet;
-use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Period {
@@ -20,10 +21,17 @@ enum Period {
     Month,
 }
 
-enum Dialog {
-    Rename(i64, String),
-    Delete(Vec<Item>),
-    Properties(Box<Item>),
+impl Period {
+    const ALL: [Self; 4] = [Self::Any, Self::Today, Self::Week, Self::Month];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Today => "today",
+            Self::Week => "week",
+            Self::Month => "month",
+        }
+    }
 }
 
 #[derive(Default)]
@@ -36,34 +44,16 @@ pub struct Gallery {
     selected: HashSet<i64>,
     /// Último item clicado, base da seleção com Shift.
     anchor: Option<usize>,
-    dialog: Option<Dialog>,
-    indexed: bool,
-    /// Mantido vivo: no X11 e no Wayland o conteúdo some com o dono.
-    clipboard: Option<arboard::Clipboard>,
-}
-
-enum Act {
-    Open,
-    Edit,
-    Favorite,
-    Protect,
-    Rename,
-    CopyFiles,
-    CopyPath,
-    CopyImage,
-    Folder,
-    External,
-    Properties,
-    Move,
-    Delete,
+    restored: bool,
+    /// Item aberto na espiada rápida, sem sair da galeria.
+    peek: Option<(Item, Content)>,
 }
 
 impl Gallery {
-    pub fn show(&mut self, ui: &mut Ui, core: &mut Core) {
-        if !self.indexed {
-            self.indexed = true;
-            self.query.sort = Sort::parse(&core.settings.interface.gallery_sort);
-            self.reindex(core, false);
+    pub fn show(&mut self, ui: &mut Ui, core: &mut Core, media: &mut Media) {
+        if !self.restored {
+            self.restored = true;
+            self.restore(&core.settings.interface);
         }
         self.load(core);
         ui.horizontal(|ui| {
@@ -72,25 +62,36 @@ impl Gallery {
             let n = self.items.len().to_string();
             ui.label(theme::muted(tr_with("gallery.count", &[("n", &n), ("size", &human_bytes(size))])));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::icon_button(ui, theme::Icon::Refresh, tr("gallery.reindex"), 36.0).clicked() {
+                if theme::icon_button(ui, Icon::Folder, tr("home.folder"), 36.0).clicked() {
+                    let root = core.library_root();
+                    core.report(std::fs::create_dir_all(&root).map_err(Into::into));
+                    core.open_path(&root);
+                }
+                if theme::icon_button(ui, Icon::Refresh, tr("gallery.reindex"), 36.0).clicked() {
                     self.reindex(core, true);
                 }
                 let list = &mut core.settings.interface.gallery_list;
-                ui.selectable_value(list, true, tr("gallery.list"));
-                ui.selectable_value(list, false, tr("gallery.grid"));
+                let b = vec2(36.0, size::CONTROL);
+                if theme::icon_state(ui, Icon::List, tr("gallery.list"), b, *list).clicked() {
+                    *list = true;
+                }
+                if theme::icon_state(ui, Icon::Gallery, tr("gallery.grid"), b, !*list).clicked() {
+                    *list = false;
+                }
                 if !*list {
-                    ui.spacing_mut().slider_width = 90.0;
-                    ui.add(
-                        Slider::new(&mut core.settings.interface.thumbnail_width, 160.0..=420.0)
-                            .show_value(false),
-                    );
+                    let w = &mut core.settings.interface.thumbnail_width;
+                    theme::range(ui, w, 160.0, 420.0, 110.0, tr("settings.thumbnails"))
+                        .on_hover_text(tr("settings.thumbnails"));
                 }
             });
         });
         self.filters(ui, core);
-        self.keys(ui, core);
+        self.keys(ui, core, media);
         if !self.selected.is_empty() {
-            self.selection_bar(ui, core);
+            // Embaixo, para as miniaturas não mudarem de lugar ao selecionar.
+            Panel::bottom("selection").show_separator_line(false).frame(Frame::NONE).show(ui, |ui| {
+                self.selection_bar(ui, core, media);
+            });
         }
         ui.add_space(4.0);
         if self.items.is_empty() {
@@ -102,14 +103,38 @@ impl Gallery {
             };
             theme::empty(ui, t, h);
         } else if core.settings.interface.gallery_list {
-            self.list(ui, core);
+            self.list(ui, core, media);
         } else {
-            self.grid(ui, core);
+            self.grid(ui, core, media);
         }
-        self.dialogs(ui, core);
+        self.quick_look(ui, core);
     }
 
-    fn reindex(&self, core: &Core, tell: bool) {
+    /// Volta aos filtros da última vez.
+    fn restore(&mut self, i: &Interface) {
+        let q = &mut self.query;
+        q.sort = Sort::parse(&i.gallery_sort);
+        q.favorites = i.gallery_kind.ends_with('*');
+        q.kind = MediaKind::parse(i.gallery_kind.trim_end_matches('*'));
+        q.game = i.gallery_game.clone();
+        q.min_duration = i.gallery_min_secs * 1_000_000_000;
+        self.period = Period::ALL.into_iter().find(|p| p.key() == i.gallery_period).unwrap_or_default();
+    }
+
+    fn remember(&self, i: &mut Interface) {
+        let q = &self.query;
+        i.gallery_sort = q.sort.key().into();
+        i.gallery_kind = q.kind.map_or("", |k| k.as_str()).into();
+        if q.favorites {
+            i.gallery_kind.push('*');
+        }
+        i.gallery_game = q.game.clone();
+        i.gallery_min_secs = q.min_duration / 1_000_000_000;
+        i.gallery_period = self.period.key().into();
+    }
+
+    /// Procura arquivos novos e removidos na pasta da biblioteca.
+    pub fn reindex(&self, core: &Core, tell: bool) {
         let root = core.library_root();
         core.background(move |l| {
             let (new, gone) = l.reindex(&root)?;
@@ -145,19 +170,36 @@ impl Gallery {
 
     fn filters(&mut self, ui: &mut Ui, core: &mut Core) {
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+            let kinds = [
+                (None, "gallery.all_kinds"),
+                (Some(MediaKind::Replay), "gallery.clips"),
+                (Some(MediaKind::Recording), "gallery.recordings"),
+                (Some(MediaKind::Screenshot), "gallery.screenshots"),
+                (Some(MediaKind::Edited), "gallery.edited"),
+                (Some(MediaKind::Gif), "gallery.gifs"),
+            ];
+            for (kind, label) in kinds {
+                let on = self.query.kind == kind;
+                if theme::tab(ui, &tr_dyn(label), on, size::SECONDARY, 36.0).clicked() {
+                    self.query.kind = kind;
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().combo_width = 130.0;
             let q = &mut self.query;
-            let search =
-                TextEdit::singleline(&mut q.text).hint_text(tr("gallery.search")).desired_width(210.0);
-            let r = ui.add(search);
+            let search = TextEdit::singleline(&mut q.text)
+                .hint_text(tr("gallery.search"))
+                .desired_width(if ui.available_width() < 900.0 { 130.0 } else { 190.0 });
+            let r = ui.add(search.margin(Margin::symmetric(10, 8)));
             if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
                 r.request_focus();
             }
-            let kinds: Vec<_> = std::iter::once(None).chain(MediaKind::ALL.map(Some)).collect();
-            theme::combo(ui, "kind", &mut q.kind, &kinds, |k| match k {
-                None => tr("gallery.all_kinds").into(),
-                Some(k) => tr_dyn(&format!("kind.{}", k.as_str())),
-            });
+            let b = vec2(36.0, size::CONTROL);
+            if theme::icon_state(ui, Icon::Star, tr("gallery.favorites"), b, q.favorites).clicked() {
+                q.favorites = !q.favorites;
+            }
             let games: Vec<_> =
                 std::iter::once(None).chain(self.games.iter().map(|g| Some(g.0.clone()))).collect();
             theme::combo(ui, "game", &mut q.game, &games, |g| match g {
@@ -167,15 +209,8 @@ impl Gallery {
                     format!("{g} ({n})")
                 }
             });
-            let periods = [Period::Any, Period::Today, Period::Week, Period::Month];
-            theme::combo(ui, "period", &mut self.period, &periods, |p| {
-                tr(match p {
-                    Period::Any => "period.any",
-                    Period::Today => "period.today",
-                    Period::Week => "period.week",
-                    Period::Month => "period.month",
-                })
-                .into()
+            theme::combo(ui, "period", &mut self.period, &Period::ALL, |p| {
+                tr_dyn(&format!("period.{}", p.key()))
             });
             let min = [0, 10, 60, 300, 1800];
             let mut secs = q.min_duration / 1_000_000_000;
@@ -183,17 +218,25 @@ impl Gallery {
                 if *s == 0 { tr("gallery.any_duration").into() } else { format!("≥ {}", clock(*s as f64)) }
             });
             q.min_duration = secs * 1_000_000_000;
-            if theme::combo(ui, "sort", &mut q.sort, &Sort::ALL.map(|s| s.0), |s| {
-                tr_dyn(&format!("sort.{}", s.key()))
-            }) {
-                core.settings.interface.gallery_sort = q.sort.key().into();
+            let (mut field, mut down) = direction(q.sort);
+            theme::combo(ui, "sort", &mut field, &Sort::FIELDS.map(|f| f.0), |f| {
+                tr_dyn(&format!("sort.{f}"))
+            });
+            let (icon, hint) = if down { (Icon::Chevron, "sort.down") } else { (Icon::ChevronUp, "sort.up") };
+            if theme::icon_state(ui, icon, tr(hint), b, false).clicked() {
+                down = !down;
             }
-            ui.toggle_value(&mut q.favorites, "★").on_hover_text(tr("gallery.favorites"));
+            q.sort = sorted_by(field, down);
         });
+        self.remember(&mut core.settings.interface);
     }
 
-    fn keys(&mut self, ui: &mut Ui, core: &mut Core) {
-        if self.dialog.is_some() || ui.ctx().egui_wants_keyboard_input() {
+    fn keys(&mut self, ui: &mut Ui, core: &mut Core, media: &mut Media) {
+        if media.busy()
+            || self.peek.is_some()
+            || ui.ctx().any_popup_open()
+            || ui.ctx().egui_wants_keyboard_input()
+        {
             return;
         }
         let hit = |m, k| ui.input_mut(|i| i.consume_key(m, k));
@@ -218,15 +261,21 @@ impl Gallery {
         }
         if !self.selected.is_empty() {
             for a in acts {
-                self.act(core, a);
+                media.act(core, a, self.chosen());
+            }
+            if hit(Modifiers::NONE, Key::Space)
+                && let Some(i) = self.chosen().into_iter().next()
+            {
+                let content = Content::open(ui.ctx(), &i);
+                self.peek = Some((i, content));
             }
         }
     }
 
-    fn selection_bar(&mut self, ui: &mut Ui, core: &mut Core) {
+    fn selection_bar(&mut self, ui: &mut Ui, core: &mut Core, media: &mut Media) {
         let act = Frame::new()
-            .fill(theme::CARD)
-            .corner_radius(8.0)
+            .fill(theme::PANEL)
+            .corner_radius(theme::radius::PANEL)
             .inner_margin(Margin::symmetric(12, 6))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -252,11 +301,11 @@ impl Gallery {
             })
             .inner;
         if let Some(a) = act {
-            self.act(core, a);
+            media.act(core, a, self.chosen());
         }
     }
 
-    fn grid(&mut self, ui: &mut Ui, core: &mut Core) {
+    fn grid(&mut self, ui: &mut Ui, core: &mut Core, media: &mut Media) {
         let gap = 14.0;
         let width = ui.available_width() - 14.0;
         let want = core.settings.interface.thumbnail_width.clamp(160.0, 420.0);
@@ -274,17 +323,8 @@ impl Gallery {
                         let end = ((row + 1) * cols).min(self.items.len());
                         for i in row * cols..end {
                             let item = self.items[i].clone();
-                            let r = tile(ui, core, &item, w);
-                            if self.selected.contains(&item.id) {
-                                let rect = r.rect.expand(4.0);
-                                ui.painter().rect_stroke(
-                                    rect,
-                                    8.0,
-                                    Stroke::new(2.0, theme::ACCENT),
-                                    StrokeKind::Middle,
-                                );
-                            }
-                            self.interact(core, i, &r);
+                            let r = tile(ui, core, &item, w, self.selected.contains(&item.id));
+                            self.interact(core, media, i, &r);
                         }
                     });
                     ui.add_space(gap - ui.spacing().item_spacing.y);
@@ -293,7 +333,7 @@ impl Gallery {
         );
     }
 
-    fn list(&mut self, ui: &mut Ui, core: &mut Core) {
+    fn list(&mut self, ui: &mut Ui, core: &mut Core, media: &mut Media) {
         const H: f32 = 52.0;
         ScrollArea::vertical().id_salt("list").auto_shrink(false).show_rows(
             ui,
@@ -307,11 +347,11 @@ impl Gallery {
                     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, item.file_name()));
                     let on = self.selected.contains(&item.id);
                     if on || r.hovered() || r.has_focus() {
-                        let fill = if on { theme::ACCENT.gamma_multiply(0.25) } else { theme::CARD };
-                        ui.painter().rect_filled(rect, 6.0, fill);
+                        let fill = if on { theme::ACCENT_SUBTLE } else { theme::PANEL };
+                        ui.painter().rect_filled(rect, theme::radius::BUTTON, fill);
                     }
                     let img = Rect::from_min_size(rect.min + vec2(6.0, 5.0), vec2(75.0, 42.0));
-                    ui.painter().rect_filled(img, 4.0, Color32::BLACK);
+                    ui.painter().rect_filled(img, theme::radius::THUMB, Color32::BLACK);
                     if let Some(t) = core.thumbs.get(&item) {
                         paint_fit(ui, img, &t, true);
                     }
@@ -323,11 +363,18 @@ impl Gallery {
                     };
                     let w = rect.width();
                     let right = 430.0_f32.min(w * 0.5);
-                    let star = if item.favorite { "★ " } else { "" };
-                    text(92.0, w - right - 100.0, 18.0, format!("{star}{}", item.file_name()), theme::TEXT);
+                    let star = if item.favorite { 18.0 } else { 0.0 };
+                    if item.favorite {
+                        let at = Rect::from_center_size(rect.min + vec2(99.0, 18.0), Vec2::splat(13.0));
+                        theme::icon(ui.painter(), at, Icon::Star, theme::WARNING);
+                    }
+                    text(92.0 + star, w - right - 100.0 - star, 18.0, item.file_name(), theme::TEXT);
                     text(92.0, w - right - 100.0, 36.0, item.game.clone(), theme::MUTED);
                     let cells = [
-                        (0.0, clock(item.duration as f64 / 1e9)),
+                        (
+                            0.0,
+                            if item.duration > 0 { clock(item.duration as f64 / 1e9) } else { String::new() },
+                        ),
                         (0.17, format!("{}×{}", item.width, item.height)),
                         (0.42, human_bytes(item.size)),
                         (0.62, date(item.created)),
@@ -335,19 +382,19 @@ impl Gallery {
                     for (at, s) in cells {
                         text(w - right + at * right, right * 0.38, 26.0, s, theme::MUTED);
                     }
-                    self.interact(core, i, &r);
+                    self.interact(core, media, i, &r);
                 }
             },
         );
     }
 
     /// Seleção e menu de contexto de um item.
-    fn interact(&mut self, core: &mut Core, i: usize, r: &Response) {
+    fn interact(&mut self, core: &mut Core, media: &mut Media, i: usize, r: &Response) {
         let id = self.items[i].id;
         let m = r.ctx.input(|i| i.modifiers);
         if r.double_clicked() {
             self.selected = HashSet::from([id]);
-            self.act(core, Act::Open);
+            media.act(core, Act::Open, self.chosen());
         } else if r.clicked() {
             if m.shift {
                 let a = self.anchor.unwrap_or(i);
@@ -361,7 +408,7 @@ impl Gallery {
                 }
                 self.anchor = Some(i);
             } else if self.selected == HashSet::from([id]) {
-                self.act(core, Act::Open);
+                media.act(core, Act::Open, self.chosen());
             } else {
                 self.selected = HashSet::from([id]);
                 self.anchor = Some(i);
@@ -371,42 +418,10 @@ impl Gallery {
             self.selected = HashSet::from([id]);
             self.anchor = Some(i);
         }
-        let item = self.items[i].clone();
         let one = self.selected.len() <= 1;
-        let mut act = None;
-        r.context_menu(|ui| {
-            let mut add = |ui: &mut Ui, on: bool, text: &str, a: Act| {
-                if ui.add_enabled(on, Button::new(text)).clicked() {
-                    act = Some(a);
-                    ui.close();
-                }
-            };
-            add(ui, one, tr("media.open"), Act::Open);
-            add(ui, one && item.is_video(), tr("media.edit"), Act::Edit);
-            add(ui, one, tr("media.external"), Act::External);
-            add(ui, one, tr("media.folder"), Act::Folder);
-            ui.separator();
-            add(
-                ui,
-                true,
-                tr(if item.favorite { "media.unfavorite" } else { "media.favorite" }),
-                Act::Favorite,
-            );
-            add(ui, true, tr(if item.protected { "media.unprotect" } else { "media.protect" }), Act::Protect);
-            ui.separator();
-            add(ui, true, tr("media.copy"), Act::CopyFiles);
-            add(ui, true, tr("media.copy_path"), Act::CopyPath);
-            if item.kind == MediaKind::Screenshot {
-                add(ui, one, tr("media.copy_image"), Act::CopyImage);
-            }
-            ui.separator();
-            add(ui, one, tr("media.rename"), Act::Rename);
-            add(ui, true, tr("media.move"), Act::Move);
-            add(ui, one, tr("media.properties"), Act::Properties);
-            add(ui, true, tr("media.delete"), Act::Delete);
-        });
+        let act = Media::context(r, &self.items[i], one);
         if let Some(a) = act {
-            self.act(core, a);
+            media.act(core, a, self.chosen());
         }
     }
 
@@ -414,168 +429,74 @@ impl Gallery {
         self.items.iter().filter(|i| self.selected.contains(&i.id)).cloned().collect()
     }
 
-    fn act(&mut self, core: &mut Core, a: Act) {
-        let items = self.chosen();
-        let Some(first) = items.first().cloned() else { return };
-        let r = self.try_act(core, a, items, first);
-        core.report(r);
-    }
-
-    fn try_act(&mut self, core: &mut Core, a: Act, items: Vec<Item>, first: Item) -> Result<()> {
-        match a {
-            Act::Open => {
-                core.open = Some(first);
-                core.page = Page::Player;
-            }
-            Act::Edit => {
-                core.open = Some(first);
-                core.page = Page::Editor;
-            }
-            Act::Favorite | Act::Protect => {
-                let fav = matches!(a, Act::Favorite);
-                // Um grupo misto é marcado por inteiro antes de ser desmarcado.
-                let on = !items.iter().all(|i| if fav { i.favorite } else { i.protected });
-                for i in &items {
-                    if fav {
-                        core.library.set_favorite(i.id, on)?
-                    } else {
-                        core.library.set_protected(i.id, on)?
-                    }
-                }
-                core.library_revision += 1;
-            }
-            Act::Rename => {
-                let stem = first.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                self.dialog = Some(Dialog::Rename(first.id, stem));
-            }
-            Act::CopyFiles => {
-                let paths: Vec<PathBuf> = items.into_iter().map(|i| i.path).collect();
-                self.clipboard()?.set().file_list(&paths)?;
-                core.toast(tr("common.copied"), false);
-            }
-            Act::CopyPath => {
-                let text: Vec<String> = items.iter().map(|i| i.path.display().to_string()).collect();
-                self.clipboard()?.set_text(text.join("\n"))?;
-                core.toast(tr("common.copied"), false);
-            }
-            Act::CopyImage => {
-                let img = image::open(&first.path)?.into_rgba8();
-                let (w, h) = (img.width() as usize, img.height() as usize);
-                let data = arboard::ImageData { width: w, height: h, bytes: img.into_raw().into() };
-                self.clipboard()?.set_image(data)?;
-                core.toast(tr("common.copied"), false);
-            }
-            Act::Folder => core.reveal(&first.path),
-            Act::External => core.open_path(&first.path),
-            Act::Properties => self.dialog = Some(Dialog::Properties(Box::new(first))),
-            Act::Move => {
-                if let Some(dir) = rfd::FileDialog::new().set_directory(core.library_root()).pick_folder() {
-                    core.background(move |l| {
-                        for i in &items {
-                            l.move_to(i.id, &dir)?;
-                        }
-                        Ok(Some(tr_with("gallery.moved", &[("n", &items.len().to_string())])))
-                    });
-                }
-            }
-            Act::Delete => self.dialog = Some(Dialog::Delete(items)),
-        }
-        Ok(())
-    }
-
-    fn clipboard(&mut self) -> Result<&mut arboard::Clipboard> {
-        if self.clipboard.is_none() {
-            self.clipboard = Some(arboard::Clipboard::new()?);
-        }
-        self.clipboard.as_mut().context("clipboard")
-    }
-
-    fn dialogs(&mut self, ui: &mut Ui, core: &mut Core) {
-        let Some(mut d) = self.dialog.take() else { return };
-        let mut keep = true;
-        let m = Modal::new(Id::unique("gallery-dialog")).show(ui.ctx(), |ui| {
-            ui.set_width(440.0);
-            match &mut d {
-                Dialog::Rename(id, text) => {
-                    ui.label(theme::bold(tr("media.rename"), 16.0));
-                    let r = ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY));
-                    r.request_focus();
-                    let enter = ui.input(|i| i.key_pressed(Key::Enter));
-                    if buttons(ui, tr("media.rename"), &mut keep) || enter {
-                        let r = core.library.rename(*id, text).map(|_| ());
-                        keep = r.is_err();
-                        core.report(r);
-                        core.library_revision += 1;
-                    }
-                }
-                Dialog::Delete(items) => {
-                    let locked = items.iter().filter(|i| i.protected).count();
-                    let n = (items.len() - locked).to_string();
-                    ui.label(theme::bold(tr("media.delete"), 16.0));
-                    ui.label(tr_with("gallery.delete_ask", &[("n", &n)]));
-                    if let [one] = items.as_slice() {
-                        ui.label(theme::muted(one.file_name()));
-                    }
-                    if locked > 0 {
-                        ui.colored_label(
-                            theme::WARNING,
-                            tr_with("gallery.locked", &[("n", &locked.to_string())]),
-                        );
-                    }
-                    if buttons(ui, tr("media.delete"), &mut keep) {
-                        keep = false;
-                        let items: Vec<Item> = items.iter().filter(|i| !i.protected).cloned().collect();
-                        for i in &items {
-                            core.thumbs.forget(i.id);
-                        }
-                        core.background(move |l| {
-                            for i in &items {
-                                l.delete(i.id, false)?;
-                            }
-                            Ok(Some(tr_with("gallery.deleted", &[("n", &items.len().to_string())])))
-                        });
-                    }
-                }
-                Dialog::Properties(i) => {
-                    ui.label(theme::bold(i.file_name(), 15.0));
-                    Grid::new("props").num_columns(2).spacing([18.0, 6.0]).show(ui, |ui| {
-                        for (k, v) in [
-                            (tr("props.type"), name("kind", &i.kind)),
-                            (tr("home.game"), i.game.clone()),
-                            (tr("props.date"), date(i.created)),
-                            (tr("props.duration"), clock(i.duration as f64 / 1e9)),
-                            (tr("video.resolution"), format!("{} × {}", i.width, i.height)),
-                            ("FPS", format!("{:.2}", i.fps)),
-                            (tr("video.codec"), i.codec.clone()),
-                            (tr("props.size"), human_bytes(i.size)),
-                            (tr("props.path"), i.path.display().to_string()),
-                        ] {
-                            ui.label(theme::muted(k));
-                            ui.add(Label::new(v).wrap());
-                            ui.end_row();
-                        }
-                    });
-                    if ui.button(tr("common.close")).clicked() {
-                        keep = false;
-                    }
-                }
+    /// Imagem grande por cima da galeria; Espaço ou Esc fecha.
+    fn quick_look(&mut self, ui: &mut Ui, core: &mut Core) {
+        let Some((item, content)) = &mut self.peek else { return };
+        let mut close = false;
+        let m = theme::modal("quick-look").show(ui.ctx(), |ui| {
+            let room = ui.ctx().content_rect().size() - vec2(96.0, 130.0);
+            let ratio = item.width.max(1) as f32 / item.height.max(1) as f32;
+            let w = room.x.min(room.y * ratio);
+            let (area, _) = ui.allocate_exact_size(vec2(w, w / ratio), Sense::hover());
+            ui.painter().rect_filled(area, 0.0, Color32::BLACK);
+            content.draw(ui, area);
+            ui.set_max_width(w);
+            ui.add(Label::new(theme::muted(item.file_name())).truncate());
+            close = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space));
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+                core.open = Some(item.clone());
+                core.page = crate::core::Page::Player;
+                close = true;
             }
         });
-        if keep && !m.should_close() {
-            self.dialog = Some(d);
+        if close || m.should_close() {
+            self.peek = None;
         }
     }
 }
 
-/// Botões padrão dos diálogos; `true` quando confirmado.
-fn buttons(ui: &mut Ui, ok: &str, keep: &mut bool) -> bool {
-    ui.add_space(8.0);
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        let done = theme::primary(ui, ok).clicked();
-        if ui.button(tr("common.cancel")).clicked() {
-            *keep = false;
+/// Direção da ordem: `true` é decrescente.
+fn direction(sort: Sort) -> (&'static str, bool) {
+    let f = Sort::FIELDS.iter().find(|f| f.1 == sort || f.2 == sort).unwrap_or(&Sort::FIELDS[0]);
+    (f.0, f.2 == sort)
+}
+
+fn sorted_by(field: &str, down: bool) -> Sort {
+    let f = Sort::FIELDS.iter().find(|f| f.0 == field).unwrap_or(&Sort::FIELDS[0]);
+    if down { f.2 } else { f.1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sort_fields_cover_every_order() {
+        for (s, _) in Sort::ALL {
+            let (f, down) = direction(s);
+            assert_eq!(sorted_by(f, down), s);
         }
-        done
-    })
-    .inner
+    }
+
+    #[test]
+    fn filters_survive_a_restart() {
+        let mut g = Gallery::default();
+        g.query.kind = Some(MediaKind::Replay);
+        g.query.favorites = true;
+        g.query.game = Some("Jogo".into());
+        g.query.min_duration = 60_000_000_000;
+        g.query.sort = Sort::NameDesc;
+        g.period = Period::Week;
+        let mut i = Interface::default();
+        g.remember(&mut i);
+        let mut back = Gallery::default();
+        back.restore(&i);
+        assert_eq!(back.query, g.query);
+        assert!(back.period == Period::Week);
+        assert_eq!(Gallery::default().query, {
+            let mut d = Gallery::default();
+            d.restore(&Interface::default());
+            d.query
+        });
+    }
 }

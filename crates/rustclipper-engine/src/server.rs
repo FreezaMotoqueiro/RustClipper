@@ -100,15 +100,21 @@ pub fn self_check(dirs: &AppDirs) -> Result<()> {
 
 fn serve(mut s: interprocess::local_socket::Stream, tx: Sender<Msg>, shared: Arc<Shared>) {
     while let Ok(cmd) = ipc::read_command(&mut s) {
-        let mut blob = vec![];
         let reply = match cmd {
             // Consultas respondem na hora, mesmo que o motor esteja ocupado
             // iniciando uma captura.
             Command::Status { gui, busy } => Reply::Status(Box::new(shared.status(gui, busy))),
-            Command::Preview => {
-                blob = shared.preview().unwrap_or_default();
-                Reply::Preview
-            }
+            Command::Preview { want, output, seen } => match shared.monitor.picture(want, output, seen) {
+                Some(p) => {
+                    let head = Reply::Preview { width: p.width, height: p.height, seq: p.seq };
+                    if ipc::send_reply(&mut s, &head, &p.data).is_err() {
+                        return;
+                    }
+                    continue;
+                }
+                None => Reply::Preview { width: 0, height: 0, seq: 0 },
+            },
+            Command::Meters => Reply::Meters(shared.monitor.levels()),
             Command::Monitors => match rustclipper_platform::monitors::list() {
                 Ok(m) => Reply::Monitors(m),
                 Err(e) => Reply::Error(format!("{e:#}")),
@@ -131,7 +137,7 @@ fn serve(mut s: interprocess::local_socket::Stream, tx: Sender<Msg>, shared: Arc
                 }
             }
         };
-        if ipc::send_reply(&mut s, &reply, &blob).is_err() {
+        if ipc::send_reply(&mut s, &reply, &[]).is_err() {
             return;
         }
     }

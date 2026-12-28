@@ -1,6 +1,7 @@
 //! Configurações persistentes: versionadas, validadas, com escrita atômica,
 //! backup da última versão válida e recuperação de arquivos corrompidos.
 
+use crate::level::GAIN_MAX;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -44,6 +45,22 @@ choice!(
     UpdateChannel { Stable, Beta }
 );
 choice!(Language { System, PtBr, En });
+choice!(
+    /// Detalhe da prévia. Não muda o que é gravado.
+    PreviewQuality { Balanced, Off, Economy, High }
+);
+
+impl PreviewQuality {
+    /// Maior largura e altura, em pixels, e quadros por segundo.
+    pub fn limits(self) -> Option<((u32, u32), u32)> {
+        match self {
+            Self::Off => None,
+            Self::Economy => Some(((640, 360), 15)),
+            Self::Balanced => Some(((1280, 720), 30)),
+            Self::High => Some(((1920, 1080), 60)),
+        }
+    }
+}
 
 impl VideoCodec {
     pub fn label(self) -> &'static str {
@@ -149,8 +166,26 @@ pub struct AudioSource {
     pub enabled: bool,
     /// Identificador do dispositivo; `None` segue o padrão do sistema.
     pub device: Option<String>,
+    /// Ganho linear aplicado só à gravação.
     pub volume: f64,
+    /// Silencia sem perder o volume. No microfone, quem silencia é `enabled`,
+    /// para ele nunca ser aberto sem necessidade.
+    pub muted: bool,
     pub offset_ms: i32,
+}
+
+/// Ganho de um aplicativo capturado individualmente.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppMix {
+    pub volume: f64,
+    pub muted: bool,
+}
+
+impl Default for AppMix {
+    fn default() -> Self {
+        Self { volume: 1.0, muted: false }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -160,6 +195,11 @@ pub struct Audio {
     pub microphone: AudioSource,
     /// Aplicativos capturados individualmente (nome do executável).
     pub apps: Vec<String>,
+    pub app_mix: BTreeMap<String, AppMix>,
+    /// Nomes dados pelo usuário aos canais.
+    pub names: BTreeMap<String, String>,
+    /// Ordem dos canais no mixer; os ausentes vêm depois.
+    pub order: Vec<String>,
     pub separate_tracks: bool,
     pub push_to_talk: bool,
     pub codec: AudioCodec,
@@ -247,6 +287,19 @@ pub struct Interface {
     pub window: Option<(f32, f32)>,
     /// Já perguntou se o AppImage deve entrar no menu de aplicativos.
     pub menu_offered: bool,
+    /// Última página aberta na navegação principal.
+    pub page: String,
+    /// Painel inferior da página Gravar: aba, altura e se está aberto.
+    pub panel: String,
+    pub panel_height: f32,
+    pub panel_open: bool,
+    pub preview: PreviewQuality,
+    pub reduce_motion: bool,
+    /// Filtros da galeria.
+    pub gallery_kind: String,
+    pub gallery_game: Option<String>,
+    pub gallery_period: String,
+    pub gallery_min_secs: i64,
 }
 
 /// Ajustes específicos de um jogo. `None` herda o perfil global.
@@ -267,6 +320,9 @@ pub struct GameProfile {
     pub bitrate_kbps: Option<u32>,
     pub replay_secs: Option<u32>,
     pub microphone: Option<bool>,
+    /// Ganhos próprios do jogo no mixer.
+    pub system_volume: Option<f64>,
+    pub microphone_volume: Option<f64>,
     pub auto_replay: bool,
 }
 
@@ -347,7 +403,7 @@ impl Default for Video {
 }
 impl Default for AudioSource {
     fn default() -> Self {
-        Self { enabled: false, device: None, volume: 1.0, offset_ms: 0 }
+        Self { enabled: false, device: None, volume: 1.0, muted: false, offset_ms: 0 }
     }
 }
 impl Default for Audio {
@@ -356,6 +412,9 @@ impl Default for Audio {
             system: AudioSource { enabled: true, ..Default::default() },
             microphone: AudioSource::default(),
             apps: vec![],
+            app_mix: BTreeMap::new(),
+            names: BTreeMap::new(),
+            order: vec![],
             separate_tracks: false,
             push_to_talk: false,
             codec: AudioCodec::Aac,
@@ -435,6 +494,16 @@ impl Default for Interface {
             thumbnail_width: 240.0,
             window: None,
             menu_offered: false,
+            page: "home".into(),
+            panel: "clips".into(),
+            panel_height: 190.0,
+            panel_open: true,
+            preview: PreviewQuality::Balanced,
+            reduce_motion: false,
+            gallery_kind: "all".into(),
+            gallery_game: None,
+            gallery_period: "any".into(),
+            gallery_min_secs: 0,
         }
     }
 }
@@ -509,7 +578,108 @@ impl Video {
     }
 }
 
+impl Audio {
+    /// Ganho e silêncio de um canal: `system`, `mic` ou `app:Nome`.
+    pub fn mix(&self, channel: &str) -> (f64, bool) {
+        match channel {
+            // `enabled` é a chave anterior ao mixer; desligada, é um canal mudo.
+            "system" => (self.system.volume, self.system.muted || !self.system.enabled),
+            "mic" => (self.microphone.volume, !self.microphone.enabled),
+            other => {
+                let m = other.strip_prefix("app:").and_then(|n| self.app_mix.get(n)).cloned();
+                let m = m.unwrap_or_default();
+                (m.volume, m.muted)
+            }
+        }
+    }
+
+    /// Canais na ordem escolhida pelo usuário. Com aplicativos escolhidos, o
+    /// som do sistema sai da mistura para eles não entrarem duas vezes.
+    pub fn channels(&self) -> Vec<String> {
+        let mut all: Vec<String> = vec![];
+        if self.apps.is_empty() {
+            all.push("system".into());
+        }
+        all.extend(self.apps.iter().map(|a| format!("app:{a}")));
+        all.push("mic".into());
+        let place = |c: &String| self.order.iter().position(|o| o == c).unwrap_or(usize::MAX);
+        all.sort_by_key(place);
+        all
+    }
+}
+
+impl GameProfile {
+    pub fn matches(&self, name: &str, steam_app_id: Option<u32>) -> bool {
+        !self.ignored
+            && (self.name.eq_ignore_ascii_case(name)
+                || (self.steam_app_id.is_some() && self.steam_app_id == steam_app_id))
+    }
+
+    fn gain(&mut self, channel: &str) -> Option<&mut f64> {
+        match channel {
+            "system" => self.system_volume.as_mut(),
+            "mic" => self.microphone_volume.as_mut(),
+            _ => None,
+        }
+    }
+}
+
 impl Settings {
+    fn profile(&self, game: Option<(&str, Option<u32>)>) -> Option<&GameProfile> {
+        let (name, id) = game?;
+        self.games.iter().find(|p| p.matches(name, id))
+    }
+
+    /// Ganho em vigor e, se vier do perfil do jogo, o nome dele.
+    pub fn gain(&self, channel: &str, game: Option<(&str, Option<u32>)>) -> (f64, Option<&str>) {
+        let p = self.profile(game);
+        let own = p.and_then(|p| match channel {
+            "system" => p.system_volume,
+            "mic" => p.microphone_volume,
+            _ => None,
+        });
+        match (own, p) {
+            (Some(v), Some(p)) => (v, Some(&p.name)),
+            _ => (self.audio.mix(channel).0, None),
+        }
+    }
+
+    /// Muda o ganho de um canal. Com um jogo em execução cujo perfil tem ganho
+    /// próprio, é o do perfil que muda: é ele que está valendo.
+    pub fn set_gain(&mut self, channel: &str, gain: f64, game: Option<(&str, Option<u32>)>) {
+        let gain = if gain.is_finite() { gain.clamp(0.0, GAIN_MAX) } else { 1.0 };
+        let profile = game.and_then(|(n, id)| self.games.iter_mut().find(|p| p.matches(n, id)));
+        if let Some(g) = profile.and_then(|p| p.gain(channel)) {
+            *g = gain;
+            return;
+        }
+        match channel {
+            "system" => self.audio.system.volume = gain,
+            "mic" => self.audio.microphone.volume = gain,
+            other => {
+                if let Some(n) = other.strip_prefix("app:") {
+                    self.audio.app_mix.entry(n.into()).or_default().volume = gain;
+                }
+            }
+        }
+    }
+
+    /// Silencia um canal sem mudar o ganho.
+    pub fn set_muted(&mut self, channel: &str, muted: bool) {
+        match channel {
+            "system" => {
+                self.audio.system.muted = muted;
+                self.audio.system.enabled |= !muted;
+            }
+            "mic" => self.audio.microphone.enabled = !muted,
+            other => {
+                if let Some(n) = other.strip_prefix("app:") {
+                    self.audio.app_mix.entry(n.into()).or_default().muted = muted;
+                }
+            }
+        }
+    }
+
     /// Corrige valores fora dos limites e devolve a lista do que mudou.
     pub fn validate(&mut self) -> Vec<String> {
         let mut fixed = Vec::new();
@@ -542,12 +712,18 @@ impl Settings {
             self.video.keyframe_secs = 1.0;
         }
         for s in [&mut self.audio.system, &mut self.audio.microphone] {
-            if !(0.0..=4.0).contains(&s.volume) {
+            if !(0.0..=GAIN_MAX).contains(&s.volume) {
                 fixed.push("audio.volume -> 1".into());
                 s.volume = 1.0;
             }
             s.offset_ms = s.offset_ms.clamp(-2_000, 2_000);
         }
+        for m in self.audio.app_mix.values_mut().filter(|m| !(0.0..=GAIN_MAX).contains(&m.volume)) {
+            fixed.push("audio.app_mix -> 1".into());
+            m.volume = 1.0;
+        }
+        let i = &mut self.interface;
+        i.panel_height = if i.panel_height.is_finite() { i.panel_height.clamp(120.0, 1200.0) } else { 190.0 };
         if !self.audio.filters.gain_db.is_finite() {
             self.audio.filters.gain_db = 0.0;
         }
@@ -572,6 +748,9 @@ impl Settings {
         for g in &mut self.games {
             g.replay_secs = g.replay_secs.map(|s| s.clamp(REPLAY_MIN_SECS, REPLAY_MAX_SECS));
             g.fps = g.fps.map(|f| f.clamp(1, 480));
+            for v in [&mut g.system_volume, &mut g.microphone_volume] {
+                *v = v.filter(|v| (0.0..=GAIN_MAX).contains(v));
+            }
         }
         for (action, _) in HOTKEY_ACTIONS {
             self.hotkeys.entry(action.into()).or_default();
@@ -626,6 +805,12 @@ impl Settings {
         }
         if let Some(v) = g.microphone {
             s.audio.microphone.enabled = v;
+        }
+        if let Some(v) = g.system_volume {
+            s.audio.system.volume = v;
+        }
+        if let Some(v) = g.microphone_volume {
+            s.audio.microphone.volume = v;
         }
         s.validate();
         s
@@ -748,6 +933,50 @@ mod tests {
     }
 
     #[test]
+    fn settings_from_0_2_1_keep_their_values() {
+        // Trecho gravado pela 0.2.1, antes do mixer e da navegação superior.
+        let s = parse(
+            "schema = 1\nfirst_run_done = true\n[audio]\napps = [\"jogo.exe\"]\nseparate_tracks = true\n\
+             [audio.microphone]\nenabled = true\ndevice = \"mic-1\"\nvolume = 1.5\noffset_ms = 20\n\
+             [interface]\nlanguage = \"en\"\ngallery_sort = \"largest\"\nwindow = [1000.0, 700.0]\n",
+        )
+        .unwrap();
+        assert!(s.first_run_done && s.audio.separate_tracks);
+        assert_eq!(s.audio.microphone.device.as_deref(), Some("mic-1"));
+        assert_eq!(s.audio.mix("mic"), (1.5, false));
+        assert_eq!(s.audio.mix("system"), (1.0, false));
+        assert_eq!(s.interface.window, Some((1000.0, 700.0)));
+        assert_eq!((s.interface.gallery_sort.as_str(), s.interface.panel.as_str()), ("largest", "clips"));
+        assert_eq!(s.interface.preview, PreviewQuality::Balanced);
+    }
+
+    #[test]
+    fn mixer_gain_mute_and_order_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut s = Settings::default();
+        s.audio.system.volume = 0.35;
+        s.audio.system.muted = true;
+        s.audio.app_mix.insert("jogo".into(), AppMix { volume: 2.0, muted: true });
+        s.audio.apps = vec!["voz".into(), "jogo".into()];
+        s.audio.order = vec!["mic".into(), "app:jogo".into()];
+        s.audio.names.insert("app:jogo".into(), "Jogo".into());
+        (s.interface.panel, s.interface.panel_height) = ("mixer".into(), 260.0);
+        save(&path, &s).unwrap();
+        let l = load(&path).settings;
+        assert_eq!(l, s);
+        assert_eq!(l.audio.mix("system"), (0.35, true), "silenciar preserva o ganho");
+        assert_eq!(l.audio.mix("app:jogo"), (2.0, true));
+        assert_eq!(l.audio.channels(), ["mic", "app:jogo", "app:voz"]);
+        s.audio.apps.clear();
+        assert_eq!(s.audio.channels(), ["mic", "system"]);
+        s.audio.app_mix.insert("x".into(), AppMix { volume: f64::NAN, muted: false });
+        s.interface.panel_height = f32::NAN;
+        s.validate();
+        assert_eq!((s.audio.app_mix["x"].volume, s.interface.panel_height), (1.0, 190.0));
+    }
+
+    #[test]
     fn limits_are_enforced() {
         let mut s = Settings::default();
         s.replay.seconds = 5;
@@ -779,9 +1008,26 @@ mod tests {
     #[test]
     fn game_profile_overrides_only_what_it_sets() {
         let s = Settings::default();
-        let g = GameProfile { fps: Some(120), replay_secs: Some(30), ..Default::default() };
+        let g = GameProfile {
+            fps: Some(120),
+            replay_secs: Some(30),
+            system_volume: Some(0.5),
+            ..Default::default()
+        };
         let m = s.for_game(Some(&g));
+        assert_eq!((m.audio.system.volume, m.audio.microphone.volume), (0.5, 1.0));
         assert_eq!((m.video.fps, m.replay.seconds, m.video.codec), (120, 30, s.video.codec));
         assert_eq!(s.for_game(None), s);
+
+        let mut s = Settings { games: vec![GameProfile { name: "Jogo".into(), ..g }], ..s };
+        s.set_gain("system", 0.7, Some(("jogo", None)));
+        s.set_gain("mic", 9.0, Some(("jogo", None)));
+        assert_eq!((s.games[0].system_volume, s.audio.system.volume), (Some(0.7), 1.0));
+        assert_eq!(s.gain("system", Some(("jogo", None))), (0.7, Some("Jogo")));
+        assert_eq!(s.gain("system", None), (1.0, None));
+        assert_eq!(s.audio.microphone.volume, GAIN_MAX, "sem ganho no perfil, muda o global");
+        s.set_gain("system", 0.2, None);
+        s.set_muted("system", true);
+        assert_eq!(s.audio.mix("system"), (0.2, true));
     }
 }

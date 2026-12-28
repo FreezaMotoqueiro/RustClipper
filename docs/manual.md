@@ -1,5 +1,22 @@
 # Manual
 
+## A janela
+
+No topo ficam **Captura**, **Jogos**, **Galeria** e **Desempenho**, o sino com os avisos
+recentes e a engrenagem das configurações. Dentro de Captura há **Gravar**, **Replay
+instantâneo**, **Áudio**, **Vídeo** e **Atalhos**.
+
+![Página Gravar com o mixer aberto](imagens/tela-mixer.png)
+
+Em **Gravar**, o lado esquerdo tem a fonte, a gravação, o replay e os volumes. À direita está
+a prévia, com os dados reais da captura embaixo. O painel inferior alterna entre **Clipes
+recentes** e **Mixer de áudio**; arraste a borda de cima para mudar a altura ou use a seta
+para recolher.
+
+A prévia não altera a gravação. Passe o mouse sobre ela para desligar, ampliar ou usar a tela
+inteira; o detalhe fica em **Configurações > Aparência**. Em um computador sem placa de vídeo,
+**Econômico** ou desligada poupa bastante processador.
+
 ## Primeira vez
 
 O assistente pergunta idioma, monitor, qualidade, áudio, duração do replay, pasta,
@@ -37,16 +54,26 @@ recuperar o arquivo na próxima vez.
 | Ligar ou desligar replay | Ctrl+Shift+I |
 
 Existem mais ações sem atalho definido, como salvar 15, 30, 60 ou 300 segundos.
-Todos mudam em **Configurações**. No Wayland, o ambiente pode pedir confirmação e
+Todos mudam em **Captura > Atalhos**. No Wayland, o ambiente pode pedir confirmação e
 ter a palavra final sobre a combinação.
 
 ## Monitores
 
-Em **Captura**, escolha um monitor, vários em arquivos separados ou vários
+Em **Captura > Gravar**, escolha um monitor. O segmento **Vários**, que aparece com mais de
+um monitor, grava vários em arquivos separados ou vários
 combinados em um vídeo, com posições ajustáveis. Se um monitor for desconectado,
 a captura para e avisa; ela não troca para outro sozinha.
 
 ## Áudio
+
+O mixer mostra o nível real de cada canal, depois do ganho, e a mistura final. A escala vai de
+−60 a 0 dBFS; amarelo pede atenção, e o aviso vermelho indica estouro. Arraste o controle para
+mudar o ganho, de −60 a +12 dB, ou digite o valor. Com Shift o ajuste é mais fino, e o duplo
+clique volta a 0 dB. Silenciar preserva o ganho. Nada disso muda o volume do seu computador,
+só o da gravação, e tudo vale na hora.
+
+Em **Adicionar fonte** você escolhe aplicativos separados, onde o sistema oferece isso.
+Nos três pontos de cada canal dá para renomear, reordenar e trocar o dispositivo.
 
 Sistema, microfone e aplicativos têm volume e ajuste de sincronia próprios. Com
 faixas separadas, cada um vai para uma trilha do arquivo. Use MKV ou MP4 e um
@@ -55,12 +82,13 @@ editor que mostre várias trilhas.
 ## Jogos
 
 Jogos detectados ganham pasta própria e podem ter FPS, qualidade e duração de
-replay próprios em **Jogos**. Um programa não reconhecido pode ser adicionado
+replay próprios em **Jogos**, além do ganho de sistema e microfone. Um programa não reconhecido pode ser adicionado
 manualmente.
 
 ## Galeria, player e editor
 
-A galeria busca, filtra, renomeia, favorita e manda para a lixeira. No editor,
+A galeria busca, filtra, renomeia, favorita, protege e manda para a lixeira. Barra de espaço
+mostra o arquivo selecionado sem sair dela. O editor abre pelo botão **Editar** do player;
 marque início e fim, divida e remova partes. O original nunca é alterado.
 
 - **Exportação rápida**: sem recodificar, corta nos quadros-chave.
@@ -82,7 +110,7 @@ recebe versões de teste. Se algo falhar, veja [RECOVERY.md](RECOVERY.md).
 ## Linha de comando
 
 ```
-rustclipper open --page gallery
+rustclipper open --page gallery    # record, replay, audio, video, hotkeys, games, performance, settings
 rustclipper daemon
 rustclipper replay save --seconds 30
 rustclipper replay enable | disable

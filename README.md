@@ -7,6 +7,8 @@ Gravador de tela com replay instantâneo, escrito em Rust, para Windows e Linux.
 Ele mantém os últimos segundos ou minutos da tela já codificados na memória e
 salva esse trecho quando você pede, depois que o momento aconteceu.
 
+![Tela de gravação, com a prévia, o replay ligado e os clipes recentes](docs/imagens/tela-gravar.png)
+
 > Em desenvolvimento. O que já foi testado, e onde, está em
 > [TEST_RESULTS.md](TEST_RESULTS.md). O que falta está em
 > [PROJECT_STATUS.md](PROJECT_STATUS.md).
@@ -20,6 +22,9 @@ salva esse trecho quando você pede, depois que o momento aconteceu.
   vídeo, janela e região.
 - **Áudio** do sistema, microfone e aplicativos, com faixas separadas, filtros
   e apertar para falar.
+- **Mixer** com medidores do sinal real, ganho de −60 a +12 dB e silêncio por canal, sem
+  interromper a gravação.
+- **Prévia** do que está sendo capturado, com detalhe ajustável ou desligada.
 - **Codificação por hardware** (VA-API, AMF, NVENC, Quick Sync) escolhida por um
   teste real, com alternativa pela CPU.
 - **Jogos** detectados (Steam, Proton, Wine e outros), com pastas e perfis

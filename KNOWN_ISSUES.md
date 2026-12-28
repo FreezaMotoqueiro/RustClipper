@@ -2,6 +2,8 @@
 
 Restrições de projeto estão em [docs/limitations.md](docs/limitations.md).
 
+- A interface nova só foi vista em X11 virtual, desenhada pela CPU. Plasma, Wayland e Windows
+  dependem de teste em máquina real, assim como a prévia com texturas da placa.
 - O caminho com GPU (DMA-BUF e VA-API no Linux, D3D11 e AMF no Windows) nunca foi
   executado em uma placa. Se falhar, o programa deve cair para a CPU, o que
   aparece em Desempenho.

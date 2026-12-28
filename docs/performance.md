@@ -36,12 +36,42 @@ de memória incluem o replay guardado e os quadros em uso pelo codificador.
 Não foram medidos: GPU 3D, uso do codificador da placa, memória de vídeo, escrita
 em disco, nem comparação com OBS, Adrenalin ou GPU Screen Recorder.
 
+## Interface nova comparada com a 0.2.1
+
+Medido em 28/12/2026, em outra máquina virtual: 4 núcleos de um Xeon a 2,10 GHz, sem GPU,
+X11 virtual, mesmos comandos nas duas versões. 100% = um núcleo.
+
+| Processo de captura (`scripts/measure.sh`) | 0.2.1 | Interface nova |
+|---|---|---|
+| Parado | 0,13%, 13 MiB privados | 0,13%, 17 MiB |
+| Replay 1080p60, 1ª metade | 113,4%, 300 MiB | 113,7%, 304 MiB |
+| Replay 1080p60, 2ª metade | 114,3%, 304 MiB | 113,8%, 304 MiB |
+
+| Janela de 1240x780, em 12 s | 0.2.1 | Interface nova |
+|---|---|---|
+| Galeria, parado | 2%, 157 MiB | 1%, 148 MiB |
+| Galeria, com replay | 21%, 155 MiB | 19%, 147 MiB |
+| Captura (antiga) e Gravar (nova), parado | 1%, 52 MiB | 178%, 136 MiB |
+| Captura (antiga) e Gravar (nova), com replay | 19%, 52 MiB | 132%, 135 MiB |
+| Gravar, prévia Econômica e desligada, parado | não havia | 106% e 2% |
+| Gravar, minimizada | não medido | 0% |
+
+A diferença em Gravar é a prévia a 30 quadros por segundo, que antes não existia sem captura.
+Nesta máquina a CPU também faz o papel da placa de vídeo: cerca de quatro quintos do tempo
+foram gastos no desenho por software (`llvmpipe`). Com placa, o custo real **falta medir**.
+Parado, o processo de captura usa 11% para ler a tela para a prévia, e volta a zero ao sair da
+página.
+
+Com quatro processos ocupando todos os núcleos e a página Gravar aberta, 25 s de replay e 6 s de gravação
+perderam 32 quadros na 0.2.1 e de 37 a 130 na versão nova, em duas execuções.
+
 ## O que mantém o custo baixo
 
 - Um codificador por saída, compartilhado pelo replay e pela gravação.
 - Salvar um replay copia pacotes prontos.
 - A imagem fica na GPU quando o driver permite.
-- A prévia só é decodificada enquanto está visível.
+- A prévia só existe enquanto está visível, reaproveita os quadros da captura e cede a vez
+  quando o codificador está no limite.
 - A janela redesenha quando algo muda.
 - A memória liberada pelos testes de codificador volta ao sistema.
 

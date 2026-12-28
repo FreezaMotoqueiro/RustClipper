@@ -62,12 +62,8 @@ impl Video {
 
     pub fn volume_control(&mut self, ui: &mut Ui) {
         ui.scope(|ui| {
-            ui.spacing_mut().slider_width = 80.0;
             let mut v = self.volume as f32;
-            if ui
-                .add(Slider::new(&mut v, 0.0..=1.0).show_value(false))
-                .on_hover_text(tr("audio.volume"))
-                .changed()
+            if theme::slider(ui, &mut v, 96.0, tr("audio.volume")).on_hover_text(tr("audio.volume")).changed()
             {
                 self.volume = v as f64;
                 self.player.set_volume(self.volume);
@@ -140,10 +136,49 @@ impl Picture {
     }
 }
 
-enum Content {
-    Video(Video),
+pub enum Content {
+    Video(Box<Video>),
     Picture(Picture),
     Failed(String),
+}
+
+impl Content {
+    /// Abre o arquivo; vídeos já começam a tocar.
+    pub fn open(ctx: &Context, item: &Item) -> Self {
+        let r = if item.is_video() {
+            Video::open(ctx, item).map(|mut v| {
+                v.player.play();
+                Self::Video(Box::new(v))
+            })
+        } else {
+            Picture::open(ctx, &item.path).map(Self::Picture)
+        };
+        r.unwrap_or_else(|e| Self::Failed(format!("{e:#}")))
+    }
+
+    /// Só a imagem, sem controles.
+    pub fn draw(&mut self, ui: &mut Ui, area: Rect) {
+        let failed = match self {
+            Self::Video(v) => v.update(ui.ctx()),
+            _ => None,
+        };
+        if let Some(e) = failed {
+            *self = Self::Failed(e);
+        }
+        match self {
+            Self::Picture(p) => p.draw(ui, area),
+            Self::Video(v) => {
+                if v.draw(ui, area).is_none() {
+                    // Pintado à parte: um widget aqui deslocaria os controles.
+                    Spinner::new().paint_at(ui, Rect::from_center_size(area.center(), Vec2::splat(30.0)));
+                }
+            }
+            Self::Failed(e) => {
+                let (font, text) = (FontId::proportional(13.0), format!("{}\n{e}", tr("player.failed")));
+                ui.painter().text(area.center(), Align2::CENTER_CENTER, text, font, theme::WARNING);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -163,26 +198,13 @@ impl Viewer {
             return;
         };
         if self.open.as_ref().is_none_or(|(i, _)| i.id != item.id) {
-            let r = if item.is_video() {
-                Video::open(ui.ctx(), &item).map(|mut v| {
-                    v.player.play();
-                    Content::Video(v)
-                })
-            } else {
-                Picture::open(ui.ctx(), &item.path).map(Content::Picture)
-            };
-            self.open = Some((item.clone(), r.unwrap_or_else(|e| Content::Failed(format!("{e:#}")))));
+            self.open = Some((item.clone(), Content::open(ui.ctx(), &item)));
         }
         let Some((_, content)) = &mut self.open else { return };
-        let mut failed = None;
         if let Content::Video(v) = content {
-            failed = v.update(ui.ctx());
             keys(ui, v, core);
         } else if ui.input(|i| i.key_pressed(Key::Escape)) {
             leave(ui, core);
-        }
-        if let Some(e) = failed {
-            *content = Content::Failed(e);
         }
 
         if !core.fullscreen {
@@ -197,23 +219,11 @@ impl Viewer {
             ui.allocate_exact_size(size, Sense::hover()).0
         };
         let r = ui.interact(area, Id::unique("video-area"), Sense::click());
-        ui.painter().rect_filled(area, if full { 0.0 } else { 8.0 }, Color32::BLACK);
+        ui.painter().rect_filled(area, if full { 0.0 } else { theme::radius::PANEL }, Color32::BLACK);
+        content.draw(ui, area);
         match content {
-            Content::Picture(p) => p.draw(ui, area),
-            Content::Failed(e) => {
-                let text = format!("{}\n{e}", tr("player.failed"));
-                ui.painter().text(
-                    area.center(),
-                    Align2::CENTER_CENTER,
-                    text,
-                    FontId::proportional(13.0),
-                    theme::WARNING,
-                );
-            }
+            Content::Picture(_) | Content::Failed(_) => {}
             Content::Video(v) => {
-                if v.draw(ui, area).is_none() {
-                    ui.put(Rect::from_center_size(area.center(), Vec2::splat(30.0)), Spinner::new());
-                }
                 if r.double_clicked() {
                     set_fullscreen(ui, core, !full);
                 } else if r.clicked() {
@@ -271,7 +281,7 @@ fn top(ui: &mut Ui, core: &mut Core, item: &Item) {
                 core.page = Page::Editor;
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(Label::new(theme::bold(item.file_name(), 14.0)).truncate());
+                ui.add(Label::new(theme::bold(item.file_name(), theme::size::BODY)).truncate());
             });
         });
     });
@@ -328,7 +338,8 @@ fn bar(ui: &mut Ui, core: &mut Core, v: &mut Video, item: &Item) {
     }
     ui.horizontal(|ui| {
         transport(ui, v);
-        ui.label(format!("{} / {}", clock(pos as f64 / 1e9), clock(duration as f64 / 1e9)));
+        let time = format!("{} / {}", clock(pos as f64 / 1e9), clock(duration as f64 / 1e9));
+        theme::digits(ui, &time, FontId::proportional(theme::size::SECONDARY), theme::TEXT);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if theme::icon_button(ui, Icon::Fullscreen, tr("player.fullscreen"), 36.0).clicked() {
                 set_fullscreen(ui, core, !core.fullscreen);

@@ -28,7 +28,7 @@ struct Cli {
 enum Cmd {
     /// Abre a interface.
     Open {
-        /// Página inicial: home, capture, replay, gallery, editor, games,
+        /// Página inicial: record, replay, audio, video, hotkeys, gallery, games,
         /// performance, settings, updates, diagnostics ou about.
         #[arg(long)]
         page: Option<String>,

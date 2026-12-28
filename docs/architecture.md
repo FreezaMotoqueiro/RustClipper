@@ -58,13 +58,37 @@ sempre converte pela CPU. O caminho em uso aparece em Desempenho e no registro.
 ## Interface e processo de captura
 
 Mensagens JSON com tamanho prefixado e, quando preciso, um bloco binário (prévia
-e imagens). O estado é publicado quando muda. A prévia só é decodificada enquanto
-alguém a mostra. O soquete fica em pasta do usuário e não há porta de rede.
+e imagens). O estado é publicado quando muda. O soquete fica em pasta do usuário e não há porta de rede.
+
+### Prévia
+
+- Durante uma captura, copia **referências** dos quadros que entram no codificador, reduz
+  na mesma memória em que eles estão (GPU quando possível) e guarda só o mais recente. Fila
+  cheia descarta a imagem da prévia, nunca a da gravação.
+- Se isso falhar, decodifica os pacotes já prontos.
+- Sem captura, abre a fonte escolhida em baixa taxa, sem codificar. No Wayland, só depois de
+  a pessoa escolher a tela pelo sistema.
+- Sem pedidos da interface por 1,2 s, tudo é fechado. Janela minimizada não pede nada.
+
+### Atraso do codificador
+
+O tempo entre a captura de um quadro e a chegada ao codificador é medido em relação ao menor
+já visto. Acima de dois quadros, a prévia cai para dois por segundo durante dois segundos.
+Acima de meio segundo, o quadro é descartado antes da conversão, para o atraso não crescer.
+
+### Mixer
+
+Cada canal (`system`, `mic`, `app:Nome`) tem ganho e medidor no próprio pipeline de áudio.
+O medidor lê as amostras depois do ganho e soma pico, RMS e estouro desde a última leitura.
+O ganho muda com uma rampa curta, sem estalos e sem reiniciar a captura. Um jogo com ganho
+próprio tem o do perfil alterado, porque é o que está valendo.
 
 `RUSTCLIPPER_HOME` isola uma instância inteira em uma pasta, o que os testes usam.
 
 ## Dados
 
+- Campos novos têm valor padrão, então arquivos antigos são lidos sem conversão. A chave
+  antiga que desligava o som do sistema aparece no mixer como canal silenciado.
 - Configurações em TOML, com versão de esquema, gravação atômica e cópia de
   segurança quando o arquivo está corrompido.
 - Biblioteca em SQLite. Os vídeos continuam sendo arquivos comuns nas pastas do

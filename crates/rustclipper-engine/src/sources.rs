@@ -15,10 +15,19 @@ pub struct Target {
     pub spec: CaptureSpec,
 }
 
+/// Fonte de uma saída, ainda sem formato nem codificador.
+pub struct Picked {
+    pub key: String,
+    pub label: String,
+    pub input: Input,
+    pub crop: Option<Rect>,
+}
+
 pub fn microphone(s: &Settings) -> SourceSpec {
     let m = &s.audio.microphone;
     SourceSpec {
         key: "mic".into(),
+        channel: "mic".into(),
         title: "Microphone".into(),
         input: AudioInput::Microphone(m.device.clone()),
         volume: m.volume,
@@ -28,18 +37,27 @@ pub fn microphone(s: &Settings) -> SourceSpec {
     }
 }
 
-fn audio_plan(s: &Settings) -> Option<AudioPlan> {
+/// O que, se mudar, exige religar as fontes de áudio. Ganhos não entram.
+pub fn audio_key(a: &rustclipper_core::settings::Audio) -> String {
+    let mic = a.microphone.enabled.then_some(&a.microphone.device);
+    format!("{:?}", (&a.system.device, a.system.enabled, &a.apps, mic, &a.filters, a.sample_rate))
+}
+
+pub fn audio_plan(s: &Settings) -> Option<AudioPlan> {
     let a = &s.audio;
     let mut sources = vec![];
     let playing = if a.apps.is_empty() { vec![] } else { audio_apps::list() };
     for name in &a.apps {
+        let channel = format!("app:{name}");
+        let (volume, muted) = a.mix(&channel);
         for app in playing.iter().filter(|p| p.name.eq_ignore_ascii_case(name)) {
             sources.push(SourceSpec {
                 key: format!("app{}", sources.len()),
-                title: name.clone(),
+                channel: channel.clone(),
+                title: a.names.get(&channel).unwrap_or(name).clone(),
                 input: AudioInput::App(app.target),
-                volume: a.system.volume,
-                muted: false,
+                volume,
+                muted,
                 offset_ms: a.system.offset_ms,
                 filters: Default::default(),
             });
@@ -49,10 +67,11 @@ fn audio_plan(s: &Settings) -> Option<AudioPlan> {
     if a.system.enabled && a.apps.is_empty() {
         sources.push(SourceSpec {
             key: "system".into(),
+            channel: "system".into(),
             title: "System".into(),
             input: AudioInput::System(a.system.device.clone()),
             volume: a.system.volume,
-            muted: false,
+            muted: a.system.muted,
             offset_ms: a.system.offset_ms,
             filters: Default::default(),
         });
@@ -136,24 +155,44 @@ pub fn build(
     #[cfg(target_os = "linux")] cast: Option<&rustclipper_platform::portal::ScreenCast>,
 ) -> Result<Vec<Target>> {
     let audio = audio_plan(s);
-    let target = |key: &str, label: String, input: Input, crop: Option<Rect>| Target {
-        key: key.into(),
-        label,
+    let picked = inputs(
+        s,
+        session,
+        #[cfg(target_os = "linux")]
+        cast,
+    )?;
+    let target = |p: Picked| Target {
+        key: p.key,
+        label: p.label,
         spec: CaptureSpec {
-            input,
-            crop,
+            input: p.input,
+            crop: p.crop,
             cursor: s.capture.cursor,
             video: s.video.clone(),
             encoder: encoder.clone(),
             audio: audio.clone(),
         },
     };
+    Ok(picked.into_iter().map(target).collect())
+}
+
+/// Fontes escolhidas, uma por arquivo gerado. Nunca vem vazia.
+pub fn inputs(
+    s: &Settings,
+    session: Session,
+    #[cfg(target_os = "linux")] cast: Option<&rustclipper_platform::portal::ScreenCast>,
+) -> Result<Vec<Picked>> {
+    if session == Session::Headless {
+        bail!("nenhuma sessão gráfica encontrada");
+    }
+    let target =
+        |key: &str, label: String, input: Input, crop| Picked { key: key.into(), label, input, crop };
 
     #[cfg(target_os = "linux")]
     if session == Session::Wayland {
         let cast = cast.context("captura não autorizada")?;
         let source = |i: usize| Source::PipeWire {
-            fd: cast.fd.clone(),
+            fd: cast.fd(),
             node: cast.streams[i].node,
             size: cast.streams[i].size,
         };

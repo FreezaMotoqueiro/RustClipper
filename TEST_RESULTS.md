@@ -16,8 +16,8 @@ nem em um computador físico.
 | Teste | Local |
 |---|---|
 | Formatação e clippy sem avisos | passou |
-| Unidade: atualizador 52, core 24, plataforma 11, publicação (`xtask`) 14, biblioteca 5, interface 5, motor 4, mídia 4, aplicativo 1 | 120 de 120 |
-| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 8 de 8 |
+| Unidade: atualizador 52, core 34, interface 15, publicação (`xtask`) 14, mídia 12, plataforma 11, biblioteca 5, motor 4, aplicativo 1 | 148 de 148 |
+| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia, prévia sem perda na captura, medidores com sinal conhecido, codificador lento sem acumular atraso | 11 de 11 |
 
 ## Ponta a ponta no Linux
 
@@ -30,9 +30,29 @@ cor de pontos conhecidos.
 | `scripts/e2e-sources.sh` | monitor, três monitores separados, dois combinados com posição trocada, região, janela, monitor ausente não é trocado por outro | passou |
 | `scripts/e2e-wayland.sh` | portal, PipeWire, replay e gravação no sway | passou, com uma cópia do xdg-desktop-portal-wlr sem a exigência de GPU |
 
-A interface foi conferida visualmente em X11 virtual: assistente, todas as páginas,
+A interface da 0.2.1 foi conferida visualmente em X11 virtual: assistente, todas as páginas,
 galeria, player, editor, prévia de GIF e exportação precisa com recorte, cujo
 arquivo foi decodificado.
+
+### Interface nova
+
+Conferida em X11 virtual, sem placa de vídeo, com captura e áudio reais: uma cena animada em um
+monitor virtual e duas fontes de teste no PulseAudio, uma como saída e outra como microfone.
+
+| O que | Resultado |
+|---|---|
+| Todas as páginas em 1240x780, comparadas com as imagens de referência | conferido na tela |
+| Gravar em 860x560, em 3840x1700 e em escala 200% | conferido na tela |
+| Parado, replay ligado, gravando, pausado, avisos, espiada rápida, menus da galeria | conferido na tela |
+| Medidores acompanham o som; arrastar o ganho durante a gravação muda o controle rápido e o arquivo de configurações | passou |
+| Altura do painel ajustada com o mouse | passou |
+| Janela minimizada | nenhum uso de CPU em 8 s |
+| Configurações com a estrutura da 0.2.1 lidas pela versão nova, sem perda | passou |
+| Assistente, 10 etapas | conferido na tela |
+
+Não testado: placa de vídeo, Plasma, Wayland com a interface nova, Windows na tela, áudio por
+aplicativo no mixer, leitor de tela, troca física de dispositivo de áudio e uso prolongado.
+Consumo comparado com a 0.2.1 em [docs/performance.md](docs/performance.md).
 
 O `e2e.sh` também passou com o AppImage, usando só as bibliotecas dele.
 

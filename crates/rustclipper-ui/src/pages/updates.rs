@@ -82,11 +82,11 @@ impl Updates {
             };
             ui.label(title);
             if let Some(m) = &v.message {
-                ui.add(Label::new(theme::muted(m)).wrap());
+                ui.add(Label::new(theme::muted(m)).wrap().halign(Align::LEFT));
             }
             if let Some(o) = &v.offer {
                 if let Some(n) = &o.note {
-                    ui.add(Label::new(theme::muted(n)).wrap());
+                    ui.add(Label::new(theme::muted(n)).wrap().halign(Align::LEFT));
                 }
                 if o.skipped {
                     ui.label(theme::muted(tr("update.skipped")));
@@ -258,7 +258,7 @@ fn details(ui: &mut Ui, core: &mut Core, v: &View) {
         value(ui, tr("update.kind"), v.kind.label());
         value(ui, tr("update.system"), format!("{} {}", system(), std::env::consts::ARCH));
         if !v.advice.is_empty() && v.offer.as_ref().is_none_or(|o| o.note.is_none()) {
-            ui.add(Label::new(theme::muted(&v.advice)).wrap());
+            ui.add(Label::new(theme::muted(&v.advice)).wrap().halign(Align::LEFT));
         }
         if v.offer.is_none() {
             let url = format!("{}/releases", updater::REPOSITORY_URL);

@@ -5,6 +5,7 @@
 //! threads e devolvem o resultado por mensagens.
 
 use crate::journal::{self, Entry, Journal};
+use crate::monitor::Monitor;
 use crate::protocol::*;
 use crate::recording;
 use crate::sources::{self, Target};
@@ -23,7 +24,7 @@ use rustclipper_media::capture::{Capture, CaptureEvent, Stats};
 use rustclipper_media::encoders::{self, Encoder};
 use rustclipper_media::export::{self, Cancel, Job, Mode, Transcode};
 use rustclipper_media::info::MediaInfo;
-use rustclipper_media::monitor_tap::Preview;
+use rustclipper_media::preview::Decoder;
 use rustclipper_media::recorder::{Limits, Recorder, RecorderEvent};
 use rustclipper_media::{clock_now, replay_save, screenshot};
 use rustclipper_platform::games::{Catalog, Game, Scanner};
@@ -45,6 +46,8 @@ pub(crate) enum Msg {
     Terminate,
     Game(Option<Game>),
     Encoders(Vec<Encoder>),
+    /// A prévia sem captura fechou a fonte.
+    SourceFree,
     #[cfg(target_os = "linux")]
     Cast(Result<rustclipper_platform::portal::ScreenCast>),
     Media {
@@ -60,7 +63,7 @@ pub(crate) enum Msg {
 pub(crate) struct Shared {
     status: Mutex<Status>,
     pub encoders: Mutex<Vec<Encoder>>,
-    hubs: Mutex<Vec<Arc<Hub>>>,
+    pub monitor: Arc<Monitor>,
     gui_seen: Mutex<Option<Instant>>,
     /// A interface está exportando um vídeo ou GIF.
     gui_busy: AtomicBool,
@@ -70,13 +73,16 @@ pub(crate) struct Shared {
 impl Shared {
     pub fn status(&self, gui: bool, busy: bool) -> Status {
         let mut s = self.status.lock();
-        let copy = s.clone();
+        let mut copy = s.clone();
         if gui {
             *self.gui_seen.lock() = Some(Instant::now());
             self.gui_busy.store(busy, Relaxed);
             // O pedido de abertura vale para uma única leitura.
             s.open_page = None;
+            return copy;
         }
+        drop(s);
+        copy.audio_levels = self.monitor.peaks();
         copy
     }
 
@@ -87,36 +93,18 @@ impl Shared {
     fn gui_open(&self) -> bool {
         self.gui_seen.lock().is_some_and(|t| t.elapsed() < Duration::from_secs(2))
     }
-
-    pub fn preview(&self) -> Option<Vec<u8>> {
-        let hub = self.hubs.lock().first().cloned()?;
-        let mut h = hub.0.lock();
-        h.preview_seen = Some(Instant::now());
-        if h.preview.as_ref().is_some_and(|p| p.failed()) {
-            h.preview = None;
-        }
-        if h.preview.is_none() {
-            let caps = h.info.as_ref()?.tracks.iter().find(|t| t.kind == TrackKind::Video)?.caps.clone();
-            match Preview::new(&caps, 960) {
-                Ok(p) => h.preview = Some(p),
-                Err(e) => tracing::warn!("prévia indisponível: {e:#}"),
-            }
-        }
-        h.preview.as_ref()?.take()
-    }
 }
 
 /// Distribui os pacotes de uma saída. Sobrevive a reinícios da captura, para
 /// o histórico do replay e a gravação continuarem.
-struct Hub(Mutex<HubState>);
+pub(crate) struct Hub(pub Mutex<HubState>);
 
-struct HubState {
+pub(crate) struct HubState {
     label: String,
-    info: Option<Arc<StreamInfo>>,
+    pub info: Option<Arc<StreamInfo>>,
     ring: Option<ReplayBuffer>,
     recorder: Option<Recorder>,
-    preview: Option<Preview>,
-    preview_seen: Option<Instant>,
+    pub preview: Option<Decoder>,
 }
 
 impl Hub {
@@ -192,11 +180,18 @@ pub(crate) struct Engine {
     /// O sistema ou o usuário encerrou a captura: só volta com uma nova ação.
     blocked: bool,
     #[cfg(target_os = "linux")]
-    cast: Option<rustclipper_platform::portal::ScreenCast>,
+    cast: Option<Arc<rustclipper_platform::portal::ScreenCast>>,
+    /// A conexão atual do portal já foi usada por outro pipeline.
+    #[cfg(target_os = "linux")]
+    cast_used: bool,
+    /// O usuário pediu a fonte só para a prévia.
+    #[cfg(target_os = "linux")]
+    pick: bool,
     #[cfg(target_os = "linux")]
     cast_kind: Option<(bool, bool, bool)>,
     #[cfg(target_os = "linux")]
     cast_pending: bool,
+    push_to_talk: bool,
     hotkeys: Hotkeys,
     tray: Tray,
     tray_model: Model,
@@ -247,8 +242,11 @@ fn container_for(info: &StreamInfo, wanted: Container) -> Container {
 /// O que, se mudar, exige reiniciar o codificador.
 fn capture_part(s: &Settings) -> (settings::Capture, Video, Audio) {
     let mut a = s.audio.clone();
-    a.system.volume = 0.0;
-    a.microphone.volume = 0.0;
+    // Ganhos, nomes e ordem do mixer mudam com a captura em andamento.
+    (a.system.volume, a.system.muted, a.microphone.volume) = (0.0, false, 0.0);
+    a.app_mix.clear();
+    a.names.clear();
+    a.order.clear();
     a.microphone.enabled = false;
     a.push_to_talk = false;
     let mut v = s.video.clone();
@@ -310,6 +308,10 @@ impl Engine {
             rustclipper_platform::release_unused_memory();
             let _ = t.send(Msg::Encoders(found));
         });
+        let t = tx.clone();
+        shared.monitor.clone().run(move || {
+            let _ = t.send(Msg::SourceFree);
+        })?;
         shared.detect_games.store(settings.detect_games, Relaxed);
         spawn_game_detector(shared.clone(), tx.clone(), dirs.settings_file());
 
@@ -359,9 +361,14 @@ impl Engine {
             #[cfg(target_os = "linux")]
             cast: None,
             #[cfg(target_os = "linux")]
+            cast_used: false,
+            #[cfg(target_os = "linux")]
+            pick: false,
+            #[cfg(target_os = "linux")]
             cast_kind: None,
             #[cfg(target_os = "linux")]
             cast_pending: false,
+            push_to_talk: false,
             hotkeys,
             tray,
             tray_model,
@@ -441,8 +448,8 @@ impl Engine {
                 self.handle(m);
             }
         }
+        self.shared.monitor.capturing(vec![], None);
         self.outputs.clear();
-        self.shared.hubs.lock().clear();
         self.hubs.clear();
         // A thread do cache termina de apagar os segmentos.
         std::thread::sleep(Duration::from_millis(100));
@@ -458,11 +465,7 @@ impl Engine {
 
     fn profile(&self) -> Option<&GameProfile> {
         let g = self.game.as_ref()?;
-        self.settings.games.iter().find(|p| {
-            !p.ignored
-                && (p.name.eq_ignore_ascii_case(&g.name)
-                    || (p.steam_app_id.is_some() && p.steam_app_id == g.steam_app_id))
-        })
+        self.settings.games.iter().find(|p| p.matches(&g.name, g.steam_app_id))
     }
     fn effective(&self) -> Settings {
         self.settings.for_game(self.profile())
@@ -489,7 +492,11 @@ impl Engine {
     // ---- mensagens -------------------------------------------------------
 
     fn say(&mut self, text: impl Into<String>, error: bool) {
-        let text = text.into();
+        self.tell(text.into(), error, None);
+    }
+
+    /// Aviso na interface e no sistema. Com um arquivo, oferece abri-lo.
+    fn tell(&mut self, text: String, error: bool, path: Option<PathBuf>) {
         if error {
             tracing::error!("{text}");
         } else {
@@ -497,10 +504,40 @@ impl Engine {
         }
         let n = &self.settings.notifications;
         if n.enabled && (n.during_games || self.game.is_none()) {
-            notify::send(rustclipper_core::APP_NAME, &text, n.sound);
+            // Com duas linhas, a primeira é o título.
+            let (title, body) = text.split_once('\n').unwrap_or((rustclipper_core::APP_NAME, &text));
+            match path.clone() {
+                None => notify::send(title, body, n.sound),
+                Some(p) => {
+                    let tx = self.tx.clone();
+                    let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+                    let image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp");
+                    let open = if image { "notify.image" } else { "notify.open" };
+                    notify::ask(
+                        title,
+                        body,
+                        &[("open", tr(open)), ("folder", tr("notify.folder"))],
+                        true,
+                        n.sound,
+                        move |a| match a {
+                            "folder" => rustclipper_platform::reveal(&p),
+                            _ => {
+                                let c = Command::OpenGui { page: Some(format!("media:{}", p.display())) };
+                                let _ = tx.send(Msg::Command(c, crossbeam_channel::bounded(1).0));
+                            }
+                        },
+                    );
+                }
+            }
         }
         self.event_seq += 1;
-        self.events.push_back(Event { seq: self.event_seq, error, text });
+        self.events.push_back(Event {
+            seq: self.event_seq,
+            at: chrono::Utc::now().timestamp(),
+            error,
+            text,
+            path,
+        });
         while self.events.len() > 20 {
             self.events.pop_front();
         }
@@ -526,6 +563,8 @@ impl Engine {
                 if self.game != g {
                     tracing::info!(?g, "jogo em execução");
                     self.game = g;
+                    // O perfil do jogo pode ter ganhos próprios.
+                    self.apply_mix();
                 }
             }
             Msg::Encoders(list) => {
@@ -533,13 +572,21 @@ impl Engine {
                 self.encoders = Some(list);
                 self.backoff.next = Instant::now();
             }
+            Msg::SourceFree => {
+                #[cfg(target_os = "linux")]
+                {
+                    self.cast_used = true;
+                }
+            }
             #[cfg(target_os = "linux")]
             Msg::Cast(r) => {
                 self.cast_pending = false;
+                self.pick = false;
                 match r {
                     Ok(c) => {
                         self.save_token(c.token.as_deref());
-                        self.cast = Some(c);
+                        self.cast = Some(Arc::new(c));
+                        self.cast_used = false;
                         self.phase = Phase::Starting;
                     }
                     Err(e) => {
@@ -554,8 +601,9 @@ impl Engine {
 
     fn action(&mut self, a: &str, down: bool) {
         if a == "push_to_talk" {
+            self.push_to_talk = down;
             if self.settings.audio.push_to_talk {
-                self.mute_mic(!down);
+                self.apply_mix();
             }
             return;
         }
@@ -577,7 +625,7 @@ impl Engine {
             "open_folder" => {
                 let root = self.library_root();
                 let _ = std::fs::create_dir_all(&root);
-                open_path(&root);
+                rustclipper_platform::open_path(&root);
                 return;
             }
             "quit" => Command::Shutdown,
@@ -626,18 +674,26 @@ impl Engine {
             Command::SetMicrophone(on) => {
                 let on = on.unwrap_or(!self.settings.audio.microphone.enabled);
                 self.settings.audio.microphone.enabled = on;
-                self.apply_mic();
+                self.apply_mix();
                 self.persist();
                 self.say(tr(if on { "event.mic_on" } else { "event.mic_off" }), false);
                 ok
             }
-            Command::SetVolume { key, volume } => {
-                let volume = if volume.is_finite() { volume.clamp(0.0, 4.0) } else { 1.0 };
-                self.outputs.iter().for_each(|o| o.capture.set_volume(&key, volume));
-                match key.as_str() {
-                    "mic" => self.settings.audio.microphone.volume = volume,
-                    _ => self.settings.audio.system.volume = volume,
+            Command::SetVolume { key, volume, live } => {
+                let game = self.game.as_ref().map(|g| (g.name.as_str(), g.steam_app_id));
+                self.settings.set_gain(&key, volume, game);
+                self.apply_mix();
+                if !live {
+                    self.persist();
                 }
+                ok
+            }
+            Command::SetMuted { key, muted } if key == "mic" => {
+                return self.command(Command::SetMicrophone(Some(!muted)), reply);
+            }
+            Command::SetMuted { key, muted } => {
+                self.settings.set_muted(&key, muted);
+                self.apply_mix();
                 self.persist();
                 ok
             }
@@ -647,7 +703,7 @@ impl Engine {
                 self.want_replay = false;
                 self.stop_recording();
                 for o in &self.outputs {
-                    o.capture.set_muted("mic", true);
+                    o.capture.meters.set_muted("mic", true);
                 }
                 self.blocked = true;
                 self.say(tr("event.emergency"), false);
@@ -656,6 +712,12 @@ impl Engine {
             Command::ChooseSource => {
                 self.forget_cast();
                 self.unblock();
+                self.open_source();
+                ok
+            }
+            Command::OpenSource => {
+                self.unblock();
+                self.open_source();
                 ok
             }
             Command::DetectEncoders => {
@@ -720,7 +782,8 @@ impl Engine {
             | Command::AudioDevices
             | Command::AudioApps
             | Command::Encoders
-            | Command::Preview => ok,
+            | Command::Meters
+            | Command::Preview { .. } => ok,
         })
     }
 
@@ -775,12 +838,7 @@ impl Engine {
                 h.0.lock().ring = None;
             }
         }
-        let (sys, mic) = (s.audio.system.volume, s.audio.microphone.volume);
-        for o in &self.outputs {
-            o.capture.set_volume("system", sys);
-            o.capture.set_volume("mic", mic);
-        }
-        self.apply_mic();
+        self.apply_mix();
         self.persist();
         self.unblock();
         if startup {
@@ -790,21 +848,24 @@ impl Engine {
         Ok(())
     }
 
-    // ---- microfone -------------------------------------------------------
+    // ---- mixer -----------------------------------------------------------
 
-    fn mute_mic(&self, muted: bool) {
-        self.outputs.iter().for_each(|o| o.capture.set_muted("mic", muted));
-    }
-
-    fn apply_mic(&mut self) {
+    /// Aplica ganhos e silêncios a tudo o que está aberto, sem reiniciar nada.
+    fn apply_mix(&mut self) {
         let s = self.effective();
         let on = s.audio.microphone.enabled;
+        let held = s.audio.push_to_talk && !self.push_to_talk;
+        let mix = |channel: &str| {
+            let (gain, muted) = s.audio.mix(channel);
+            (gain, muted || (channel == "mic" && held))
+        };
+        self.shared.monitor.apply(mix);
         for o in &self.outputs {
             if on && !o.capture.has_audio("mic") {
                 // Sem nenhuma faixa de áudio, `reconcile` reinicia a captura.
                 o.capture.add_audio(sources::microphone(&s));
             }
-            o.capture.set_muted("mic", !on || s.audio.push_to_talk);
+            o.capture.meters.apply(mix);
         }
     }
 
@@ -839,8 +900,7 @@ impl Engine {
                 self.phase = Phase::Idle;
             }
             self.hubs.clear();
-            self.shared.hubs.lock().clear();
-            self.forget_idle_cast();
+            self.idle();
             return;
         }
         let wanted = self.effective();
@@ -866,6 +926,8 @@ impl Engine {
     }
 
     fn stop_outputs(&mut self) {
+        // A prévia usa as texturas da captura: sai antes dela.
+        self.shared.monitor.capturing(vec![], None);
         self.outputs.clear();
         self.active = None;
         rustclipper_platform::release_unused_memory();
@@ -924,13 +986,22 @@ impl Engine {
         }
         let encoder = encoders::choose(&list, &s.video)?.clone();
         self.phase = Phase::Starting;
+        if !self.shared.monitor.close_idle() {
+            // A prévia ainda segura a fonte; `SourceFree` avisa quando soltar.
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.fresh_cast();
+            self.cast_used = true;
+        }
         self.publish();
         let targets = sources::build(
             s,
             self.session,
             &encoder,
             #[cfg(target_os = "linux")]
-            self.cast.as_ref(),
+            self.cast.as_deref(),
         )?;
         let mut outputs = vec![];
         for t in targets {
@@ -938,7 +1009,10 @@ impl Engine {
         }
         let keys: Vec<String> = outputs.iter().map(|o| o.key.clone()).collect();
         self.hubs.retain(|k, _| keys.contains(k));
-        *self.shared.hubs.lock() = keys.iter().filter_map(|k| self.hubs.get(k).cloned()).collect();
+        let points =
+            outputs.iter().filter_map(|o| Some((o.capture.tap.clone(), self.hubs.get(&o.key)?.clone())));
+        let meters = outputs.first().map(|o| o.capture.meters.clone());
+        self.shared.monitor.capturing(points.collect(), meters);
         self.outputs = outputs;
         self.active = Some(s.clone());
         self.phase = Phase::Capturing;
@@ -946,7 +1020,7 @@ impl Engine {
         self.monitors_checked = Instant::now();
         self.layout_seen = None;
         self.sync_rings(s);
-        self.apply_mic();
+        self.apply_mix();
         if !encoder.family.hardware() {
             tracing::warn!("codificação pela CPU em uso: {}", encoder.id);
         }
@@ -964,7 +1038,6 @@ impl Engine {
                     ring: None,
                     recorder: None,
                     preview: None,
-                    preview_seen: None,
                 })))
             })
             .clone();
@@ -1049,13 +1122,51 @@ impl Engine {
         }
     }
 
-    /// Sem captura, encerra a sessão do portal: o indicador de
-    /// compartilhamento do sistema deve refletir a realidade.
-    fn forget_idle_cast(&mut self) {
+    /// Troca a conexão do portal que outro pipeline já usou.
+    #[cfg(target_os = "linux")]
+    fn fresh_cast(&mut self) {
+        if let Some(c) = self.cast.as_ref().filter(|_| std::mem::take(&mut self.cast_used))
+            && let Err(e) = c.renew()
+        {
+            tracing::warn!("nova conexão do portal: {e:#}");
+        }
+    }
+
+    fn open_source(&mut self) {
         #[cfg(target_os = "linux")]
         {
-            self.cast = None;
+            self.pick = self.session == Session::Wayland;
         }
+    }
+
+    /// Sem captura, só a prévia e os medidores que a interface está mostrando.
+    fn idle(&mut self) {
+        let monitor = self.shared.monitor.clone();
+        if !self.settings.first_run_done || self.session == Session::Headless {
+            monitor.close_idle();
+            return;
+        }
+        let s = self.effective();
+        #[cfg(target_os = "linux")]
+        if self.session == Session::Wayland {
+            if self.pick && self.ready_cast(&s) {
+                self.pick = false;
+            }
+            // Sem prévia à vista, encerra a sessão do portal: o indicador de
+            // compartilhamento do sistema deve refletir a realidade.
+            if !monitor.wants_picture() {
+                self.cast = None;
+            }
+            if !monitor.is_open() {
+                self.fresh_cast();
+            }
+        }
+        monitor.idle(
+            &s,
+            self.session,
+            #[cfg(target_os = "linux")]
+            self.cast.clone(),
+        );
     }
 
     // ---- replay ----------------------------------------------------------
@@ -1131,12 +1242,12 @@ impl Engine {
                     }
                     let note = result.as_ref().ok().map(|(_, i)| {
                         let secs = (i.duration as f64 / 1e9).round() as i64;
-                        let d = rustclipper_core::estimate::clock(secs as f64);
+                        let d = rustclipper_core::estimate::short(secs as u32);
                         // Histórico menor que o pedido é informado, não é erro.
                         let short = secs + 1 < job.wanted as i64;
                         tr_with(
                             if short { "event.replay_short" } else { "event.replay_saved" },
-                            &[("duration", &d)],
+                            &[("duration", &d), ("game", &ctx.game)],
                         )
                     });
                     let _ = tx.send(Msg::Media { kind: MediaKind::Replay, game: game.clone(), result, note });
@@ -1340,7 +1451,7 @@ impl Engine {
                     tracing::error!("biblioteca: {e:#}");
                 }
                 if let Some(n) = note {
-                    self.say(n, false);
+                    self.tell(n, false, Some(path));
                 }
             }
             Err(e) => self.say(format!("{e:#}"), true),
@@ -1396,13 +1507,7 @@ impl Engine {
                 self.stop_recording();
             }
         }
-        for h in self.hubs.values() {
-            let mut h = h.0.lock();
-            if h.preview_seen.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) {
-                h.preview = None;
-                h.preview_seen = None;
-            }
-        }
+        self.shared.monitor.release();
         self.advance_update();
         if self.slow_tick.elapsed() >= Duration::from_secs(2) {
             self.slow_tick = Instant::now();
@@ -1454,6 +1559,8 @@ impl Engine {
             tr("update.new"),
             &tr_with("update.new_text", &[("version", version)]),
             &[("details", tr("update.see")), ("install", tr("update.now")), ("later", tr("update.later"))],
+            false,
+            false,
             move |a| {
                 let c = match a {
                     // A página mostra o que será interrompido antes de instalar.
@@ -1631,8 +1738,18 @@ impl Engine {
             Some(_) => RecordingState::Recording,
         };
         if let Some(o) = self.outputs.first() {
-            s.audio_levels = o.capture.levels.lock().clone();
             s.audio_errors = o.capture.audio_errors();
+        } else {
+            s.audio_errors = self.shared.monitor.audio_errors.lock().clone();
+        }
+        s.preview_error = self.shared.monitor.error.lock().clone();
+        #[cfg(target_os = "linux")]
+        {
+            s.preview_needs_source =
+                self.session == Session::Wayland && self.outputs.is_empty() && self.cast.is_none();
+            if self.pick && self.cast_pending {
+                s.phase = Phase::AwaitingPermission;
+            }
         }
         if let Some(a) = &self.active {
             s.restart_pending =
@@ -1822,17 +1939,6 @@ fn take_screenshot(
         let _ = std::fs::remove_file(&out);
     }
     Ok((out, result?))
-}
-
-/// Abre uma pasta no gerenciador de arquivos.
-fn open_path(p: &Path) {
-    let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
-    match std::process::Command::new(program).arg(p).spawn() {
-        Ok(mut c) => spawn("open", move || {
-            let _ = c.wait();
-        }),
-        Err(e) => tracing::warn!("{program}: {e}"),
-    }
 }
 
 fn spawn_game_detector(shared: Arc<Shared>, tx: Sender<Msg>, settings: PathBuf) {

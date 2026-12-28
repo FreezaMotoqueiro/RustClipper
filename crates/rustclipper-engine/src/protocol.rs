@@ -3,6 +3,8 @@
 use rustclipper_core::settings::Settings;
 use rustclipper_media::audio::Device;
 use rustclipper_media::encoders::Encoder;
+use rustclipper_media::meter::ChannelMeter;
+use rustclipper_media::preview::Want;
 use rustclipper_platform::audio_apps::AudioApp;
 use rustclipper_platform::games::Game;
 use rustclipper_platform::hotkeys::Status as HotkeyStatus;
@@ -33,9 +35,17 @@ pub enum Command {
     PauseRecording(Option<bool>),
     Screenshot,
     SetMicrophone(Option<bool>),
+    /// Ganho linear de um canal: `system`, `mic` ou `app:Nome`.
     SetVolume {
         key: String,
         volume: f64,
+        /// Só aplica, sem gravar em disco: o controle ainda está sendo movido.
+        #[serde(default)]
+        live: bool,
+    },
+    SetMuted {
+        key: String,
+        muted: bool,
     },
     GetSettings,
     SetSettings(Box<Settings>),
@@ -43,13 +53,22 @@ pub enum Command {
     EmergencyStop,
     /// Abre de novo o seletor de telas do sistema (Wayland).
     ChooseSource,
+    /// Abre a fonte já autorizada, ou pede uma, só para a prévia (Wayland).
+    OpenSource,
     Monitors,
     Windows,
     AudioDevices,
     AudioApps,
     Encoders,
     DetectEncoders,
-    Preview,
+    /// Imagem mais nova que `seen` da saída indicada.
+    Preview {
+        want: Want,
+        output: usize,
+        seen: u64,
+    },
+    /// Níveis de áudio desde a última leitura.
+    Meters,
     Interrupted,
     Recover(String),
     Discard(String),
@@ -75,8 +94,13 @@ pub enum Reply {
     AudioDevices(Vec<Device>),
     AudioApps(Vec<AudioApp>),
     Encoders(Vec<Encoder>),
-    /// A imagem JPEG segue como dados binários, quando houver uma nova.
-    Preview,
+    /// A imagem I420 segue como dados binários. Sem uma nova, `seq` é zero.
+    Preview {
+        width: u32,
+        height: u32,
+        seq: u64,
+    },
+    Meters(Vec<ChannelMeter>),
     Interrupted(Vec<Interrupted>),
 }
 
@@ -141,9 +165,13 @@ pub struct Status {
     pub recorded_bytes: u64,
     pub overloaded: bool,
     pub microphone: bool,
+    /// Pico por canal. A interface usa `Meters`, que atualiza mais rápido.
     pub audio_levels: BTreeMap<String, f64>,
     pub audio_errors: Vec<(String, String)>,
     pub outputs: Vec<OutputStatus>,
+    pub preview_error: Option<String>,
+    /// A prévia sem captura depende de o usuário escolher a fonte.
+    pub preview_needs_source: bool,
     pub game: Option<Game>,
     pub hotkeys: BTreeMap<String, HotkeyStatus>,
     pub cpu_percent: f32,
@@ -168,8 +196,14 @@ pub struct Status {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Event {
     pub seq: u64,
+    /// Segundos desde 1970.
+    #[serde(default)]
+    pub at: i64,
     pub error: bool,
     pub text: String,
+    /// Arquivo de que o aviso fala.
+    #[serde(default)]
+    pub path: Option<PathBuf>,
 }
 
 /// Gravação que não foi finalizada por uma queda do programa ou do sistema.

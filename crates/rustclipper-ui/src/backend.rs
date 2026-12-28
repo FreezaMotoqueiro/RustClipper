@@ -4,13 +4,16 @@
 use anyhow::Result;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use eframe::egui::{ColorImage, Context};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use rustclipper_core::dirs::AppDirs;
+use rustclipper_core::level::GAIN_MIN_DB;
 use rustclipper_core::settings::Settings;
 use rustclipper_engine::Client;
 use rustclipper_engine::protocol::{Command, Interrupted, Reply, Status};
 use rustclipper_media::audio::Device;
 use rustclipper_media::encoders::Encoder;
+use rustclipper_media::meter::ChannelMeter;
+use rustclipper_media::preview::{Picture, Want, to_rgba};
 use rustclipper_platform::monitors::Monitor;
 use rustclipper_platform::windows_list::Window;
 use std::sync::Arc;
@@ -28,7 +31,6 @@ pub enum Update {
     Encoders(Vec<Encoder>),
     Interrupted(Vec<Interrupted>),
     Notes(String),
-    Preview(ColorImage),
     /// Falha de um comando; as configurações locais podem ter sido recusadas.
     Failed {
         settings: bool,
@@ -42,10 +44,44 @@ pub struct Backend {
     queue: Sender<Command>,
     updates: Sender<Update>,
     pub rx: Receiver<Update>,
-    preview_until: Arc<Mutex<Option<Instant>>>,
+    preview: Arc<Watch<(Want, usize), ColorImage>>,
+    meters: Arc<Watch<(), Vec<ChannelMeter>>>,
     /// Sem foco, o estado é consultado com menos frequência.
     pub relaxed: Arc<AtomicBool>,
     jobs: Arc<AtomicU32>,
+}
+
+/// Consulta contínua que só existe enquanto alguém está olhando. Guarda só o
+/// resultado mais recente.
+struct Watch<W, T> {
+    want: Mutex<Option<(W, Instant)>>,
+    waiting: Condvar,
+    latest: Mutex<Option<T>>,
+}
+
+impl<W: Copy, T> Watch<W, T> {
+    fn new() -> Arc<Self> {
+        Arc::new(Self { want: Mutex::new(None), waiting: Condvar::new(), latest: Mutex::new(None) })
+    }
+    /// Mantém a consulta ligada por mais um instante.
+    fn want(&self, w: W) {
+        *self.want.lock() = Some((w, Instant::now() + Duration::from_millis(700)));
+        self.waiting.notify_one();
+    }
+    /// Espera até alguém querer o resultado.
+    fn wanted(&self) -> W {
+        let mut g = self.want.lock();
+        loop {
+            match *g {
+                Some((w, until)) if Instant::now() < until => return w,
+                _ => {
+                    *g = None;
+                    *self.latest.lock() = None;
+                    self.waiting.wait(&mut g);
+                }
+            }
+        }
+    }
 }
 
 /// Exportação ou operação de arquivos em andamento. Enquanto existir, uma
@@ -69,7 +105,7 @@ impl Backend {
         let (tx, rx) = unbounded();
         let (queue, jobs) = unbounded::<Command>();
         let relaxed = Arc::new(AtomicBool::new(false));
-        let preview_until = Arc::new(Mutex::new(None));
+        let (preview, meters) = (Watch::new(), Watch::new());
 
         // Comandos em ordem, para uma configuração nunca atropelar a outra.
         let (d, t, c) = (dirs.clone(), tx.clone(), ctx.clone());
@@ -85,10 +121,12 @@ impl Backend {
         let (d, t, c, slow, j) = (dirs.clone(), tx.clone(), ctx.clone(), relaxed.clone(), jobs.clone());
         spawn("status", move || poll_status(d, t, c, slow, j));
 
-        let (d, t, c, until) = (dirs.clone(), tx.clone(), ctx.clone(), preview_until.clone());
-        spawn("preview", move || poll_preview(d, t, c, until));
+        let (d, c, w) = (dirs.clone(), ctx.clone(), preview.clone());
+        spawn("preview", move || poll_preview(d, c, w));
+        let (d, c, w) = (dirs.clone(), ctx.clone(), meters.clone());
+        spawn("meters", move || poll_meters(d, c, w));
 
-        Self { dirs, ctx, queue, updates: tx, rx, preview_until, relaxed, jobs }
+        Self { dirs, ctx, queue, updates: tx, rx, preview, meters, relaxed, jobs }
     }
 
     pub fn job(&self) -> Working {
@@ -110,9 +148,21 @@ impl Backend {
     }
 
     /// Mantém a prévia ligada enquanto for chamado a cada desenho.
-    pub fn want_preview(&self) {
-        *self.preview_until.lock() = Some(Instant::now() + Duration::from_millis(600));
-        self.ctx.request_repaint_after(Duration::from_millis(300));
+    pub fn want_preview(&self, want: Want, output: usize) {
+        self.preview.want((want, output));
+        self.ctx.request_repaint_after(Duration::from_millis(400));
+    }
+    pub fn take_preview(&self) -> Option<ColorImage> {
+        self.preview.latest.lock().take()
+    }
+
+    /// Mantém os medidores ligados enquanto for chamado a cada desenho.
+    pub fn want_meters(&self) {
+        self.meters.want(());
+        self.ctx.request_repaint_after(Duration::from_millis(400));
+    }
+    pub fn take_meters(&self) -> Option<Vec<ChannelMeter>> {
+        self.meters.latest.lock().take()
     }
 
     pub fn refresh_sources(&self) {
@@ -187,22 +237,77 @@ fn poll_status(
     }
 }
 
-fn poll_preview(dirs: AppDirs, tx: Sender<Update>, ctx: Context, until: Arc<Mutex<Option<Instant>>>) {
+/// Conexão própria: um frame grande nunca atrasa comandos nem o estado.
+fn poll_preview(dirs: AppDirs, ctx: Context, watch: Arc<Watch<(Want, usize), ColorImage>>) {
     let mut client = Client::new(dirs);
+    let mut seen = 0;
+    let mut rgba = vec![];
     loop {
-        if until.lock().is_none_or(|t| t < Instant::now()) {
-            std::thread::sleep(Duration::from_millis(150));
-            continue;
+        let (want, output) = watch.wanted();
+        match client.call(&Command::Preview { want, output, seen }) {
+            Ok((Reply::Preview { width, height, seq }, data)) if seq != 0 => {
+                seen = seq;
+                to_rgba(&Picture { width, height, seq, data }, &mut rgba);
+                if !rgba.is_empty() {
+                    let size = [width as usize, height as usize];
+                    let img = ColorImage::from_rgba_premultiplied(size, &rgba);
+                    // Uma imagem que a interface não chegou a mostrar é trocada.
+                    *watch.latest.lock() = Some(img);
+                    ctx.request_repaint();
+                }
+            }
+            // O motor já espera até 200 ms por uma imagem nova.
+            Ok(_) => {}
+            Err(_) => std::thread::sleep(Duration::from_millis(500)),
         }
-        if let Ok((Reply::Preview, jpeg)) = client.call(&Command::Preview)
-            && !jpeg.is_empty()
-            && let Some(img) = decode(&jpeg)
-        {
-            let _ = tx.send(Update::Preview(img));
-            ctx.request_repaint();
-        }
-        std::thread::sleep(Duration::from_millis(90));
     }
+}
+
+fn poll_meters(dirs: AppDirs, ctx: Context, watch: Arc<Watch<(), Vec<ChannelMeter>>>) {
+    let mut client = Client::new(dirs);
+    let mut moving = Instant::now();
+    let mut last: Vec<(String, bool, bool)> = vec![];
+    loop {
+        watch.wanted();
+        let started = Instant::now();
+        let Ok((Reply::Meters(new), _)) = client.call(&Command::Meters) else {
+            std::thread::sleep(Duration::from_millis(500));
+            continue;
+        };
+        if new.iter().any(|m| m.peak.iter().any(|p| *p > GAIN_MIN_DB)) {
+            moving = Instant::now();
+        }
+        let flags: Vec<_> = new.iter().map(|m| (m.channel.clone(), m.muted, m.connected)).collect();
+        // No silêncio não há o que redesenhar depois que as barras descem.
+        let still = moving.elapsed() > Duration::from_secs(3) && flags == last;
+        last = flags;
+        {
+            let mut g = watch.latest.lock();
+            match &mut *g {
+                Some(old) => merge(old, new),
+                None => *g = Some(new),
+            }
+        }
+        if !still {
+            // Dá tempo de aproveitar o desenho do próximo quadro da prévia, em vez
+            // de redesenhar a janela uma vez para cada um.
+            ctx.request_repaint_after(Duration::from_millis(25));
+        }
+        std::thread::sleep(Duration::from_millis(33).saturating_sub(started.elapsed()));
+    }
+}
+
+/// Junta duas leituras sem perder o maior pico nem um aviso de estouro.
+fn merge(old: &mut Vec<ChannelMeter>, mut new: Vec<ChannelMeter>) {
+    for n in &mut new {
+        if let Some(o) = old.iter().find(|o| o.channel == n.channel) {
+            for (a, b) in n.peak.iter_mut().zip(o.peak) {
+                *a = a.max(b);
+            }
+            n.clipped |= o.clipped;
+        }
+    }
+    *old = new;
 }
 
 pub fn decode(bytes: &[u8]) -> Option<ColorImage> {
