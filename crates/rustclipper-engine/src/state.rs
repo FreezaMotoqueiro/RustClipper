@@ -2159,9 +2159,14 @@ fn spawn_shots(overlay: Arc<Overlay>, selecting: Arc<shot::Selecting>, tx: Sende
     let done = tx.clone();
     spawn("shot-save", move || {
         let mut clipboard = shot::Clipboard::default();
-        for (job, frame) in frames {
+        for (job, frame) in &frames {
             let result = shot::deliver(&frame, &job.target, job.region.is_some(), &mut clipboard);
+            drop(frame);
             finish_shot(job, result, &done);
+            // Cada imagem ocupa dezenas de MiB, que não devem ficar retidos.
+            if frames.is_empty() {
+                rustclipper_platform::release_unused_memory();
+            }
         }
     });
     spawn("shot", move || {

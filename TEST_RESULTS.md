@@ -38,6 +38,7 @@ cor de pontos conhecidos.
 | Lista de gravações do editor, diálogos de lixeira e de exclusão permanente | conferido na tela, com arquivos descartáveis |
 | Aviso de gravação iniciada, imagem salva (com contador) e aviso de teste | conferido na tela |
 | `Avisos dentro da gravação`: mostrar, ocultar, só som e outro monitor, com um monitor só | só **mostrar** desenhou o aviso |
+| Aviso com a janela minimizada e outra em primeiro plano | apareceu, o foco não mudou e o clique chegou à janela de baixo |
 | Método **Sistema** | uma chamada a `org.freedesktop.Notifications`; sem servidor real de notificações |
 | Copiar, salvar e copiar, JPEG e WebP | lidos de volta com `xclip` e ImageMagick |
 | Imagem sem replay | 10 a 23 ms para obter, 0,16 a 0,22 s até o arquivo |
