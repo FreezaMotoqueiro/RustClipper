@@ -45,10 +45,7 @@ pub fn set(enabled: bool, minimized: bool) -> Result<()> {
         };
     }
     // Um AppImage muda de caminho a cada execução; `APPIMAGE` é o arquivo real.
-    let exe = match std::env::var("APPIMAGE") {
-        Ok(p) => p,
-        Err(_) => std::env::current_exe()?.to_string_lossy().into_owned(),
-    };
+    let exe = rustclipper_core::process::launcher()?.to_string_lossy().into_owned();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }

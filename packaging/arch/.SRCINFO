@@ -20,6 +20,7 @@ pkgbase = rustclipper
 	depends = libglvnd
 	depends = libxkbcommon
 	depends = hicolor-icon-theme
+	optdepends = polkit: instalar atualizações pela interface
 	optdepends = gst-plugin-va: codificação por hardware em GPUs AMD e Intel (VA-API)
 	optdepends = mesa: driver VA-API das Radeon
 	optdepends = gst-plugins-ugly: H.264 pela CPU (x264)

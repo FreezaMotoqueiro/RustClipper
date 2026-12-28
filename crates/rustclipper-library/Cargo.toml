@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 repository.workspace = true
 
 [dependencies]
@@ -12,8 +13,6 @@ rustclipper-media.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 rusqlite.workspace = true
-chrono.workspace = true
-serde.workspace = true
 trash = "5"
 
 [dev-dependencies]

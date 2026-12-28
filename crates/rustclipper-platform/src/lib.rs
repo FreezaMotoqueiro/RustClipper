@@ -7,6 +7,7 @@ pub mod games;
 pub mod hotkeys;
 pub mod icon;
 pub mod monitors;
+pub mod network;
 pub mod notify;
 #[cfg(target_os = "linux")]
 pub mod portal;

@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use crossbeam_channel::{Sender, bounded, unbounded};
 use interprocess::local_socket::prelude::*;
 use rustclipper_core::dirs::AppDirs;
+use rustclipper_library::Library;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,12 +33,12 @@ pub fn run(dirs: AppDirs) -> Result<()> {
         ])?;
         std::thread::Builder::new().name("signals".into()).spawn(move || {
             if signals.forever().next().is_some() {
-                let _ = tx.send(Msg::Command(Command::Shutdown, bounded(1).0));
+                let _ = tx.send(Msg::Terminate);
             }
         })?;
     }
 
-    let engine = Engine::new(dirs, shared.clone(), tx.clone(), rx)?;
+    let engine = Engine::new(dirs.clone(), shared.clone(), tx.clone(), rx)?;
     std::thread::Builder::new().name("ipc".into()).spawn(move || {
         for conn in listener.incoming() {
             match conn {
@@ -56,9 +57,45 @@ pub fn run(dirs: AppDirs) -> Result<()> {
             }
         }
     })?;
+    std::thread::Builder::new().name("health".into()).spawn({
+        let dirs = dirs.clone();
+        move || match healthy(&dirs) {
+            Ok(()) => rustclipper_updater::confirm_running(&dirs),
+            Err(e) => tracing::error!("verificação inicial: {e:#}"),
+        }
+    })?;
     engine.run();
     drop(lock);
     Ok(())
+}
+
+/// O canal local responde e a biblioteca abre. Falta de GPU ou de permissão
+/// para capturar não conta: não indicam uma instalação com defeito.
+fn healthy(dirs: &AppDirs) -> Result<()> {
+    Library::open(&dirs.database(), &dirs.thumbnails()).context("biblioteca")?;
+    let v = crate::Client::new(dirs.clone()).status()?.version;
+    if !v.is_empty() && v != rustclipper_core::VERSION {
+        bail!("outra versão responde: {v}");
+    }
+    Ok(())
+}
+
+/// Confere uma versão recém-instalada, com o programa fechado, e registra o
+/// resultado para o atualizador.
+pub fn self_check(dirs: &AppDirs) -> Result<()> {
+    dirs.create()?;
+    rustclipper_media::init()?;
+    rustclipper_core::settings::load(&dirs.settings_file());
+    Library::open(&dirs.database(), &dirs.thumbnails()).context("biblioteca")?;
+    let listener = ipc::listen(dirs).context("canal local")?;
+    let answer = std::thread::spawn(move || -> Result<()> {
+        let mut s = listener.accept()?;
+        ipc::read_command(&mut s)?;
+        ipc::send_reply(&mut s, &Reply::Ok, &[])
+    });
+    crate::Client::new(dirs.clone()).call(&Command::GetSettings)?;
+    answer.join().map_err(|_| anyhow::anyhow!("canal local"))??;
+    rustclipper_updater::transaction::confirm(dirs, false)
 }
 
 fn serve(mut s: interprocess::local_socket::Stream, tx: Sender<Msg>, shared: Arc<Shared>) {
@@ -67,7 +104,7 @@ fn serve(mut s: interprocess::local_socket::Stream, tx: Sender<Msg>, shared: Arc
         let reply = match cmd {
             // Consultas respondem na hora, mesmo que o motor esteja ocupado
             // iniciando uma captura.
-            Command::Status { gui } => Reply::Status(Box::new(shared.status(gui))),
+            Command::Status { gui, busy } => Reply::Status(Box::new(shared.status(gui, busy))),
             Command::Preview => {
                 blob = shared.preview().unwrap_or_default();
                 Reply::Preview

@@ -15,6 +15,11 @@ Restrições de projeto estão em [docs/limitations.md](docs/limitations.md).
 - Gravar três monitores em arquivos separados começou cerca de um segundo depois
   do comando na máquina de teste sem GPU.
 - O instalador do Windows não tem assinatura digital, e o SmartScreen pode avisar.
+- O atualizador recusa tudo enquanto a chave pública do projeto não for criada
+  ([docs/SIGNING.md](docs/SIGNING.md)). A 0.1.0 não tem atualizador.
+- `chrono` está sem manutenção e a acessibilidade do egui usa um `zbus` com uma falha
+  que pode desligá-la, sem afetar a captura. As duas exceções estão justificadas em
+  `deny.toml`.
 - O repositório usa SHA-256. Ferramentas de Git antigas e o `actions/checkout`
   podem falhar; o CI baixa o código por conta própria.
 - Um teste de duração de MP4 falhou uma vez no CI sem se repetir. Detalhes em

@@ -31,6 +31,7 @@ use rustclipper_platform::hotkeys::Hotkeys;
 use rustclipper_platform::icon::State as IconState;
 use rustclipper_platform::tray::{Model, Tray};
 use rustclipper_platform::{Session, autostart, notify};
+use rustclipper_updater::{Activity, Effect, Request, Updater};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -40,6 +41,8 @@ use std::time::{Duration, Instant};
 pub(crate) enum Msg {
     Command(Command, Sender<Reply>),
     Action(String, bool),
+    /// O sistema pediu para encerrar.
+    Terminate,
     Game(Option<Game>),
     Encoders(Vec<Encoder>),
     #[cfg(target_os = "linux")]
@@ -59,19 +62,26 @@ pub(crate) struct Shared {
     pub encoders: Mutex<Vec<Encoder>>,
     hubs: Mutex<Vec<Arc<Hub>>>,
     gui_seen: Mutex<Option<Instant>>,
+    /// A interface está exportando um vídeo ou GIF.
+    gui_busy: AtomicBool,
     detect_games: AtomicBool,
 }
 
 impl Shared {
-    pub fn status(&self, gui: bool) -> Status {
+    pub fn status(&self, gui: bool, busy: bool) -> Status {
         let mut s = self.status.lock();
         let copy = s.clone();
         if gui {
             *self.gui_seen.lock() = Some(Instant::now());
+            self.gui_busy.store(busy, Relaxed);
             // O pedido de abertura vale para uma única leitura.
             s.open_page = None;
         }
         copy
+    }
+
+    fn gui_busy(&self) -> bool {
+        self.gui_open() && self.gui_busy.load(Relaxed)
     }
 
     fn gui_open(&self) -> bool {
@@ -208,6 +218,9 @@ pub(crate) struct Engine {
     space_warned: bool,
     overload_warned: bool,
     ring_serial: u32,
+    updater: Updater,
+    /// Instalar a atualização pendente ao encerrar, se o usuário escolheu.
+    exit_install: bool,
     quit: bool,
 }
 
@@ -269,7 +282,7 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
 /// Testa os codificadores em outro processo, porque um driver com defeito pode
 /// derrubar quem o usa.
 fn detect_encoders() -> Vec<encoders::Encoder> {
-    let exe = match std::env::current_exe() {
+    let exe = match rustclipper_core::process::current_exe() {
         Ok(exe) => exe,
         Err(e) => {
             tracing::warn!("teste de codificadores no próprio processo: {e}");
@@ -324,6 +337,7 @@ impl Engine {
         let journal = Journal::new(dirs.journal());
         let interrupted = journal.interrupted();
         let now = Instant::now();
+        let updater = Updater::new(&dirs, rustclipper_platform::network::metered);
         let mut e = Self {
             want_replay: settings.first_run_done && settings.startup.replay_on_start,
             dirs,
@@ -368,6 +382,8 @@ impl Engine {
             space_warned: false,
             overload_warned: false,
             ring_serial: 0,
+            updater,
+            exit_install: true,
             quit: false,
         };
         for w in loaded.warnings {
@@ -401,7 +417,7 @@ impl Engine {
 
     fn shutdown(&mut self) {
         tracing::info!("encerrando");
-        self.want_replay = false;
+        let replay = std::mem::take(&mut self.want_replay);
         self.stop_recording();
         self.publish();
         if self.shared.gui_open() {
@@ -431,6 +447,11 @@ impl Engine {
         // A thread do cache termina de apagar os segmentos.
         std::thread::sleep(Duration::from_millis(100));
         let _ = std::fs::remove_dir_all(self.dirs.cache.join("replay"));
+        let pending = self.recording.is_some() || self.saving.load(Relaxed) > 0;
+        if self.exit_install && !pending && !self.shared.gui_busy() {
+            let a = Activity { replay, ..Default::default() };
+            self.updater.on_exit(&a, &self.settings.updates);
+        }
     }
 
     // ---- configuração efetiva -------------------------------------------
@@ -496,6 +517,11 @@ impl Engine {
                 }
             }
             Msg::Action(a, down) => self.action(&a, down),
+            Msg::Terminate => {
+                // Com o sistema desligando não é hora de trocar arquivos.
+                self.exit_install = false;
+                self.quit = true;
+            }
             Msg::Game(g) => {
                 if self.game != g {
                     tracing::info!(?g, "jogo em execução");
@@ -675,6 +701,14 @@ impl Engine {
                     crate::client::spawn_self(&["open", "--page", &page]).map(|()| Reply::Ok)
                 }
             }
+            Command::Update(r) => {
+                let a = self.activity();
+                self.updater
+                    .request(r, &a, &self.settings.updates)
+                    .map_err(|e| anyhow!(e.text()))
+                    .map(|()| Reply::Ok)
+            }
+            Command::UpdateNotes => Ok(Reply::Text(self.updater.notes())),
             Command::Shutdown => {
                 self.quit = true;
                 ok
@@ -1369,10 +1403,66 @@ impl Engine {
                 h.preview_seen = None;
             }
         }
+        self.advance_update();
         if self.slow_tick.elapsed() >= Duration::from_secs(2) {
             self.slow_tick = Instant::now();
             self.measure();
         }
+    }
+
+    // ---- atualizações ----------------------------------------------------
+
+    fn activity(&self) -> Activity {
+        Activity {
+            recording: self.recording.is_some(),
+            saving: self.saving.load(Relaxed) > 0 || self.finishing.load(Relaxed) > 0,
+            exporting: self.shared.gui_busy(),
+            replay: self.want_replay,
+            game: self.game.is_some(),
+            gui: self.shared.gui_open(),
+        }
+    }
+
+    fn advance_update(&mut self) {
+        let a = self.activity();
+        for e in self.updater.tick(&a, &self.settings.updates) {
+            match e {
+                Effect::Announce(v) => self.announce_update(&v.to_string()),
+                Effect::Message { text, error } => self.say(text, error),
+                Effect::StopRecording => self.stop_recording(),
+                Effect::SaveReplay => {
+                    // Sem histórico ainda, não há o que perder.
+                    if let Err(e) = self.save_replay(None, &crossbeam_channel::bounded(1).0) {
+                        tracing::warn!("replay não salvo antes da atualização: {e:#}");
+                    }
+                }
+                Effect::RestoreReplay => self.want_replay = self.settings.first_run_done,
+                Effect::Quit => {
+                    self.exit_install = false;
+                    self.quit = true;
+                }
+            }
+        }
+    }
+
+    fn announce_update(&self, version: &str) {
+        if !self.settings.notifications.enabled {
+            return;
+        }
+        let tx = self.tx.clone();
+        notify::ask(
+            tr("update.new"),
+            &tr_with("update.new_text", &[("version", version)]),
+            &[("details", tr("update.see")), ("install", tr("update.now")), ("later", tr("update.later"))],
+            move |a| {
+                let c = match a {
+                    // A página mostra o que será interrompido antes de instalar.
+                    "later" => Command::Update(Request::Later),
+                    _ => Command::OpenGui { page: Some("updates".into()) },
+                };
+                let _ = tx.send(Msg::Command(c, crossbeam_channel::bounded(1).0));
+            },
+        );
     }
 
     fn poll_capture(&mut self) {
@@ -1510,6 +1600,7 @@ impl Engine {
             settings_revision: self.settings_revision,
             quitting: self.quit,
             events: self.events.iter().cloned().collect(),
+            updates: self.updater.view(),
             ..Default::default()
         };
         let mut available = i64::MAX;

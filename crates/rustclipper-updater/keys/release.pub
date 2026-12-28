@@ -1,0 +1,3 @@
+# Chaves públicas minisign aceitas pelo atualizador, uma por linha.
+# Sem nenhuma chave, o RustClipper avisa sobre versões novas mas não instala.
+# Gere a sua com `cargo xtask keys generate`. Veja docs/SIGNING.md.

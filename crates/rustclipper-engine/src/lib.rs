@@ -10,4 +10,5 @@ mod sources;
 mod state;
 
 pub use client::Client;
-pub use server::run;
+pub use rustclipper_updater as updater;
+pub use server::{run, self_check};

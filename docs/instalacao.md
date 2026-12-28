@@ -1,6 +1,16 @@
 # Instalação
 
+Os arquivos estão em
+[Releases](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest). Nos
+comandos, troque `VERSÃO` pelo número.
+
 ## CachyOS e Arch Linux
+
+```sh
+sudo pacman -U rustclipper-VERSÃO-1-x86_64.pkg.tar.zst
+```
+
+Ou compile o repositório:
 
 ```sh
 git clone https://github.com/FreezaMotoqueiro/RustClipper
@@ -26,7 +36,7 @@ a versão completa do Mesa.
 ## Ubuntu 24.04 e Debian 13
 
 ```sh
-sudo apt install ./rustclipper_0.1.0_amd64.deb
+sudo apt install ./rustclipper_VERSÃO_amd64.deb
 ```
 
 O `apt` instala as dependências. O pacote usa a glibc do Ubuntu 24.04 e não serve
@@ -34,18 +44,32 @@ para versões anteriores.
 
 ## Fedora
 
-Há um `.rpm` gerado, ainda não instalado em um Fedora real. H.264 e VA-API para
-H.264 e HEVC precisam dos pacotes do RPM Fusion.
+```sh
+sudo dnf install ./rustclipper-VERSÃO-1.x86_64.rpm
+```
+
+H.264 e VA-API para H.264 e HEVC precisam dos pacotes do RPM Fusion.
 
 ## Outras distribuições
 
-Instale o GStreamer 1.22 ou mais novo com os plugins base, good, bad e PipeWire, e
-extraia `rustclipper-0.1.0-linux-x86_64.tar.gz` ou compile com
+O AppImage leva o que precisa, exceto os drivers, e serve para sistemas com
+glibc 2.39 ou mais nova:
+
+```sh
+chmod +x RustClipper-VERSÃO-linux-x86_64.AppImage
+./RustClipper-VERSÃO-linux-x86_64.AppImage
+```
+
+Deixe-o em uma pasta sua, para ele poder se atualizar. Sem FUSE, defina
+`APPIMAGE_EXTRACT_AND_RUN=1`.
+
+Como alternativa, instale o GStreamer 1.22 ou mais novo com os plugins base, good, bad e PipeWire, e
+extraia `RustClipper-VERSÃO-linux-x86_64.tar.gz` ou compile com
 `cargo build --release -p rustclipper-app`.
 
 ## Windows 10 e 11
 
-Execute `RustClipper-Setup-x86_64.exe`. A instalação é por usuário e não pede
+Execute `RustClipper-VERSÃO-windows-x86_64-setup.exe`. A instalação é por usuário e não pede
 administrador. Tudo o que o programa precisa vai junto.
 
 O arquivo não tem assinatura digital, então o SmartScreen pode avisar. Só continue
@@ -53,7 +77,15 @@ se o arquivo veio deste repositório.
 
 O zip portátil dispensa instalação: extraia e abra `RustClipper.exe`.
 
-Instalação silenciosa: `RustClipper-Setup-x86_64.exe /S /D=C:\Caminho`.
+Instalação silenciosa: `RustClipper-VERSÃO-windows-x86_64-setup.exe /S /D=C:\Caminho`.
+
+## Atualizar
+
+Em **Configurações > Atualizações** o programa consulta, baixa, confere e instala.
+No Linux com pacote, o sistema pede a sua senha. Se algo der errado, veja
+[RECOVERY.md](RECOVERY.md).
+
+A versão 0.1.0 não tem atualizador: instale a seguinte por cima.
 
 ## Remover
 

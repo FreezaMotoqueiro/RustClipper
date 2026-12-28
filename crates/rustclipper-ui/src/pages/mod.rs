@@ -9,6 +9,7 @@ mod performance;
 mod player;
 mod replay;
 mod settings;
+mod updates;
 pub mod wizard;
 
 use crate::core::{Core, Page};
@@ -21,6 +22,7 @@ pub struct Pages {
     player: player::Viewer,
     editor: editor::Editor,
     games: games::Games,
+    updates: updates::Updates,
     shown: Page,
 }
 
@@ -58,6 +60,7 @@ impl Pages {
                         Page::Games => self.games.show(ui, core),
                         Page::Performance => performance::show(ui, core),
                         Page::Settings => settings::show(ui, core),
+                        Page::Updates => self.updates.show(ui, core),
                         Page::Diagnostics => diagnostics::show(ui, core),
                         Page::About => diagnostics::about(ui, core),
                         Page::Gallery | Page::Player | Page::Editor => {}

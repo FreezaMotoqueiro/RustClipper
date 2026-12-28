@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 repository.workspace = true
 
 [dependencies]
@@ -24,3 +25,4 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 rfd = "0.17"
 open = "5"
 arboard = { version = "3", features = ["wayland-data-control"] }
+pulldown-cmark = { version = "0.13.6", default-features = false }

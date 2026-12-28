@@ -1,0 +1,36 @@
+[package]
+name = "rustclipper-updater"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+rustclipper-core.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+crossbeam-channel.workspace = true
+chrono.workspace = true
+semver.workspace = true
+sha2.workspace = true
+fs4.workspace = true
+tempfile.workspace = true
+fastrand = "2"
+minisign-verify = "0.3"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+minisign = "0.11"
+
+[features]
+# Servidor e chave de teste. Nunca fazem parte dos pacotes publicados.
+test-server = []

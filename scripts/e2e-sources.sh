@@ -52,7 +52,7 @@ enabled = false
 T
 }
 run() {
-    "$bin" daemon >/dev/null 2>&1 & d=$!; pids+=($d)
+    "$bin" daemon >/dev/null 2>&1 & d=$!; pids+=("$d")
     for _ in $(seq 60); do "$bin" status --json 2>/dev/null | grep -q '"encoders_ready": true' && break; sleep 0.1; done
     "$bin" recording start; sleep 3.5; "$bin" quit; wait $d
 }

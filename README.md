@@ -1,5 +1,8 @@
 # RustClipper
 
+[![CI](https://github.com/FreezaMotoqueiro/RustClipper/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FreezaMotoqueiro/RustClipper/actions/workflows/ci.yml)
+[![Versão](https://img.shields.io/github/v/release/FreezaMotoqueiro/RustClipper?label=vers%C3%A3o&sort=semver)](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest)
+
 Gravador de tela com replay instantâneo, escrito em Rust, para Windows e Linux.
 Ele mantém os últimos segundos ou minutos da tela já codificados na memória e
 salva esse trecho quando você pede, depois que o momento aconteceu.
@@ -25,18 +28,33 @@ salva esse trecho quando você pede, depois que o momento aconteceu.
 - Capturas de tela, atalhos globais, bandeja, notificações, interface em
   português e inglês.
 
-Não há telemetria nem conta. Nada sai do computador.
+Não há telemetria nem conta. A única conexão é a consulta de versões novas no
+GitHub, sem identificar você, e pode ser desligada.
 
-## Instalar
+## Downloads
 
-| Sistema | Como |
+**[Baixar a versão mais recente](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest)**
+
+> Ainda não há versão publicada nessa página. Até a primeira, a 0.2.0, use os
+> artefatos de uma execução do
+> [CI](https://github.com/FreezaMotoqueiro/RustClipper/actions/workflows/ci.yml?query=branch%3Amain)
+> ou compile.
+
+| Sistema | Arquivo |
 |---|---|
-| CachyOS e Arch | `cd packaging/arch && makepkg -si` |
-| Ubuntu 24.04, Debian 13 | `sudo apt install ./rustclipper_0.1.0_amd64.deb` |
-| Windows 10 e 11 | `RustClipper-Setup-x86_64.exe` ou o zip portátil |
+| CachyOS e Arch | `rustclipper-…-x86_64.pkg.tar.zst` |
+| Ubuntu 24.04, Debian 13 ou mais novos | `rustclipper_…_amd64.deb` |
+| Fedora | `rustclipper-….x86_64.rpm` |
+| Outros Linux com glibc 2.39 | `RustClipper-…-linux-x86_64.AppImage` |
+| Windows 10 e 11 | `RustClipper-…-windows-x86_64-setup.exe` ou o `…-portable.zip` |
 
-Os pacotes ficam nos artefatos de cada execução do CI. Detalhes em
-[docs/instalacao.md](docs/instalacao.md) e uso em [docs/manual.md](docs/manual.md).
+Depois de instalado, o RustClipper avisa quando há versão nova e atualiza por
+**Configurações > Atualizações**. Só instala arquivos assinados pelo projeto, espera
+a gravação terminar e volta à versão anterior se a nova não abrir
+([como funciona](docs/UPDATER.md)).
+
+Detalhes em [docs/instalacao.md](docs/instalacao.md) e uso em
+[docs/manual.md](docs/manual.md).
 
 ## Compilar
 
@@ -55,6 +73,10 @@ Rust 1.92 ou mais novo e GStreamer 1.22 ou mais novo. Pacotes:
 - [Desempenho](docs/performance.md), [limitações](docs/limitations.md) e
   [problemas conhecidos](KNOWN_ISSUES.md)
 - [Pesquisa sobre OBS, Adrenalin, captura no Linux e REA](docs/research/)
+- [Atualizador](docs/UPDATER.md), [recuperação](docs/RECOVERY.md) e
+  [pacotes](docs/PACKAGING.md)
+- [Publicar uma versão](docs/RELEASE.md) e [assinaturas](docs/SIGNING.md)
+- [Segurança](SECURITY.md)
 - [Dependências e licenças](docs/dependencias.md)
 - [Guia para quem for manter o projeto](AGENTS.md)
 

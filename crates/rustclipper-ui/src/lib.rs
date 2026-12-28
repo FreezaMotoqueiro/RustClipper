@@ -4,6 +4,7 @@
 mod backend;
 mod core;
 mod hotkey_field;
+mod markdown;
 mod pages;
 mod theme;
 mod thumbs;
@@ -12,10 +13,11 @@ use crate::core::{Core, Page};
 use anyhow::{Result, anyhow};
 use eframe::egui::{self, *};
 use rustclipper_core::dirs::AppDirs;
-use rustclipper_core::i18n::tr;
+use rustclipper_core::i18n::{tr, tr_with};
 use rustclipper_core::settings;
 use rustclipper_engine::Client;
 use rustclipper_engine::protocol::{Command, Phase, RecordingState};
+use rustclipper_engine::updater::Request;
 use rustclipper_platform::icon;
 use std::sync::atomic::Ordering::Relaxed;
 use theme::Icon;
@@ -142,7 +144,9 @@ fn sidebar(ui: &mut Ui, core: &mut Core) {
 
 fn nav(ui: &mut Ui, core: &mut Core, page: Page, icon: Icon, label: &str) {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-    let on = core.page == page || (page == Page::Gallery && core.page == Page::Player);
+    let on = core.page == page
+        || (page == Page::Gallery && core.page == Page::Player)
+        || (page == Page::Settings && core.page == Page::Updates);
     r.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, on, label));
     let p = ui.painter();
     if on || r.hovered() || r.has_focus() {
@@ -236,6 +240,7 @@ fn banner(ui: &mut Ui, core: &mut Core) {
             core.backend.send(Command::SetReplay(Some(core.status.replay_enabled)));
         }
     }
+    update_notice(ui, core);
     if core.status.phase == Phase::AwaitingPermission && core.settings.first_run_done {
         show(ui, theme::WARNING, tr("banner.permission"), "");
     }
@@ -249,4 +254,34 @@ fn banner(ui: &mut Ui, core: &mut Core) {
     {
         core.page = Page::Diagnostics;
     }
+}
+
+/// Aviso discreto de versão nova. Some ao ser adiado ou ignorado.
+fn update_notice(ui: &mut Ui, core: &mut Core) {
+    let v = &core.status.updates;
+    let Some(o) = v.offer.as_ref().filter(|_| v.announce) else { return };
+    if core.page == Page::Updates || !core.settings.first_run_done || !core.settings.updates.notify {
+        return;
+    }
+    let text = tr_with("update.new_text", &[("version", &o.version)]);
+    Frame::new()
+        .fill(theme::CARD)
+        .stroke(Stroke::new(1.0, theme::BORDER))
+        .corner_radius(8.0)
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                theme::dot(ui, theme::ACCENT);
+                ui.label(text);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(tr("update.later")).clicked() {
+                        core.backend.send(Command::Update(Request::Later));
+                    }
+                    if theme::primary(ui, tr("update.see")).clicked() {
+                        core.page = Page::Updates;
+                    }
+                });
+            });
+        });
+    ui.add_space(6.0);
 }

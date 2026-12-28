@@ -1,9 +1,10 @@
-use crate::core::Core;
+use crate::core::{Core, Page};
 use crate::theme;
 use eframe::egui::*;
 use rustclipper_core::estimate::human_bytes;
 use rustclipper_core::i18n::{tr, tr_with};
 use rustclipper_engine::protocol::Command;
+use rustclipper_engine::updater::Request;
 use rustclipper_platform::hotkeys;
 use std::fmt::Write;
 
@@ -128,7 +129,7 @@ fn redact(text: &str) -> String {
 }
 
 fn report(core: &Core, hide: bool) -> String {
-    let mut s = format!("RustClipper {}\n", rustclipper_core::VERSION);
+    let mut s = format!("RustClipper {} ({})\n", rustclipper_core::VERSION, rustclipper_core::commit());
     let mut status = core.status.clone();
     let mut settings = core.settings.clone();
     if hide {
@@ -181,12 +182,41 @@ pub fn about(ui: &mut Ui, core: &mut Core) {
             ui.vertical(|ui| {
                 ui.label(theme::bold(rustclipper_core::APP_NAME, 22.0));
                 ui.label(theme::muted(tr_with("about.version", &[("version", rustclipper_core::VERSION)])));
+                let build = [
+                    ("commit", rustclipper_core::commit()),
+                    ("arch", &format!("{} {}", super::updates::system(), std::env::consts::ARCH)),
+                ];
+                ui.label(theme::muted(tr_with("about.build", &build)));
             });
         });
         ui.add_space(8.0);
         ui.label(tr("about.text"));
-        ui.label(theme::muted(tr("about.privacy")));
-        ui.hyperlink_to(tr("about.source"), "https://github.com/FreezaMotoqueiro/RustClipper");
+        ui.add(Label::new(theme::muted(tr("about.privacy"))).wrap());
+        let repo = rustclipper_engine::updater::REPOSITORY_URL;
+        ui.horizontal(|ui| {
+            ui.hyperlink_to(tr("about.source"), repo).on_hover_text(repo);
+            let log = format!("{repo}/blob/main/CHANGELOG.md");
+            ui.hyperlink_to(tr("about.changelog"), &log).on_hover_text(log);
+        });
+    });
+    theme::card(ui, tr("nav.updates"), |ui| {
+        let v = &core.status.updates;
+        let (text, color) = super::updates::state(v);
+        ui.horizontal(|ui| {
+            theme::dot(ui, color);
+            ui.label(text);
+            let channel = crate::core::name("update.channel", &v.channel);
+            ui.label(theme::muted(format!("{}: {channel}", tr("update.channel"))));
+        });
+        ui.horizontal(|ui| {
+            let idle = !v.phase.busy() && !v.phase.waiting();
+            if ui.add_enabled(idle, Button::new(tr("update.check"))).clicked() {
+                core.backend.send(Command::Update(Request::Check));
+            }
+            if ui.button(tr("nav.updates")).clicked() {
+                core.page = Page::Updates;
+            }
+        });
     });
     theme::card(ui, tr("about.licenses"), |ui| {
         ui.label(theme::muted(tr("about.licenses_text")));

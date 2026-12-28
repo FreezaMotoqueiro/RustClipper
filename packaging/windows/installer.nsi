@@ -9,7 +9,7 @@ InstallDir "$LOCALAPPDATA\Programs\RustClipper"
 InstallDirRegKey HKCU "Software\RustClipper" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${FILE_VERSION}"
 VIAddVersionKey "ProductName" "RustClipper"
 VIAddVersionKey "FileDescription" "RustClipper"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -71,8 +71,12 @@ FunctionEnd
 Section "RustClipper"
     SectionIn RO
     !insertmacro CloseRunning
-    ; Remove os plugins da versão anterior para não misturar versões.
+    ; Remove as bibliotecas da versão anterior para não misturar versões.
     RMDir /r "$INSTDIR\gstreamer-1.0"
+    RMDir /r "$INSTDIR\licenses"
+    Delete "$INSTDIR\*.dll"
+    Delete "$INSTDIR\LICENSE.txt"
+    Delete "$INSTDIR\DEPENDENCIAS.txt"
     SetOutPath "$INSTDIR"
     File /r "${STAGE}\*"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -96,9 +100,10 @@ Section "Uninstall"
     !insertmacro CloseRunning
     RMDir /r "$INSTDIR\gstreamer-1.0"
     Delete "$INSTDIR\*.dll"
+    RMDir /r "$INSTDIR\licenses"
     Delete "$INSTDIR\RustClipper.exe"
-    Delete "$INSTDIR\LICENSE.txt"
-    Delete "$INSTDIR\DEPENDENCIAS.txt"
+    Delete "$INSTDIR\RustClipperUpdater.exe"
+    Delete "$INSTDIR\distribution.json"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
     Delete "$SMPROGRAMS\RustClipper.lnk"

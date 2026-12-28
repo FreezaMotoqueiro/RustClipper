@@ -26,6 +26,9 @@ pacotes, e salvar um replay só copia pacotes para um contêiner.
 | `rustclipper-library` | biblioteca de mídia em SQLite |
 | `rustclipper-engine` | estado do processo de captura e comunicação local |
 | `rustclipper-ui` | interface egui |
+| `rustclipper-updater` | consulta, assinatura, download e troca de versão ([detalhes](docs/UPDATER.md)) |
+| `rustclipper-update-helper` | processo auxiliar que troca os arquivos com o programa fechado |
 | `rustclipper-app` | executável e linha de comando |
+| `xtask` | versões, manifesto, assinatura e publicação ([detalhes](docs/RELEASE.md)) |
 
 Decisões, fluxos e motivos: [docs/architecture.md](docs/architecture.md).

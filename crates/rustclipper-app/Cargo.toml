@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 repository.workspace = true
 
 [dependencies]
@@ -11,8 +12,6 @@ rustclipper-core.workspace = true
 rustclipper-media.workspace = true
 rustclipper-engine.workspace = true
 rustclipper-ui.workspace = true
-rustclipper-platform.workspace = true
-rustclipper-library.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
@@ -31,3 +30,7 @@ tempfile.workspace = true
 [[bin]]
 name = "rustclipper"
 path = "src/main.rs"
+
+[features]
+# Servidor de atualizações de teste; nunca nos pacotes publicados.
+test-server = ["rustclipper-engine/test-server"]

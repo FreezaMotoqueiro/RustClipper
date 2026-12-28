@@ -56,7 +56,7 @@ export DISPLAY=$display
 start_audio() {
     pulseaudio --daemonize=no --exit-idle-time=-1 -n \
         -L "module-null-sink sink_name=saida rate=48000" -L module-native-protocol-unix >/dev/null 2>&1 & pulse=$!
-    pids+=($pulse)
+    pids+=("$pulse")
     for _ in $(seq 50); do pactl set-default-source saida.monitor 2>/dev/null && break; sleep 0.1; done
     ffmpeg -v error -re -f lavfi -i "sine=frequency=440:sample_rate=48000,volume=4" -f pulse -ac 2 tom >/dev/null 2>&1 & pids+=($!)
 }
@@ -82,7 +82,7 @@ enabled = false
 language = "pt_br"
 T
 
-"$bin" daemon & daemon=$!; pids+=($daemon)
+"$bin" daemon & daemon=$!; pids+=("$daemon")
 until_state "s['encoders_ready']"
 rc daemon 2>/dev/null && fail "segunda instância foi aceita"
 rc encoders | sed 's/^/   /'
@@ -120,7 +120,7 @@ step "queda do processo durante a gravação e recuperação"
 rc recording start; until_state "s['recorded_ms'] > 3000"
 kill -9 $daemon; wait $daemon 2>/dev/null || true
 find "$RUSTCLIPPER_HOME/videos" -name '*.rcpart.mkv' | grep -q . || fail "sem arquivo parcial"
-"$bin" daemon & daemon=$!; pids+=($daemon)
+"$bin" daemon & daemon=$!; pids+=("$daemon")
 until_state "s['interrupted']==1"
 python3 - "$RUSTCLIPPER_HOME/state/rustclipper.sock" <<'P'
 import json, socket, struct, sys

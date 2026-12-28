@@ -8,6 +8,7 @@ use rustclipper_platform::games::Game;
 use rustclipper_platform::hotkeys::Status as HotkeyStatus;
 use rustclipper_platform::monitors::Monitor;
 use rustclipper_platform::windows_list::Window;
+use rustclipper_updater as updater;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -17,6 +18,9 @@ pub enum Command {
     /// `gui` identifica consultas da interface, para saber se ela está aberta.
     Status {
         gui: bool,
+        /// A interface está exportando; fechar agora perderia o trabalho.
+        #[serde(default)]
+        busy: bool,
     },
     SetReplay(Option<bool>),
     SaveReplay {
@@ -53,6 +57,9 @@ pub enum Command {
     OpenGui {
         page: Option<String>,
     },
+    Update(updater::Request),
+    /// Notas da versão oferecida, em Markdown.
+    UpdateNotes,
     Shutdown,
 }
 
@@ -155,6 +162,7 @@ pub struct Status {
     pub open_page: Option<String>,
     /// O usuário mandou encerrar o programa; a interface fecha junto.
     pub quitting: bool,
+    pub updates: updater::View,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
