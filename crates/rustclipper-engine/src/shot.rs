@@ -21,7 +21,9 @@ use rustclipper_platform::monitors::{self, Monitor};
 use rustclipper_platform::portal::{self, ScreenCast};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Child, Command as Process, Stdio};
 #[cfg(target_os = "linux")]
 use std::sync::Arc;

@@ -50,12 +50,47 @@ recuperar o arquivo na próxima vez.
 | Salvar replay | Ctrl+Shift+S |
 | Pausar ou continuar | Ctrl+Shift+P |
 | Capturar imagem | Ctrl+Shift+F12 |
+| Capturar área | Ctrl+Shift+F11 |
 | Microfone | Ctrl+Shift+M |
 | Ligar ou desligar replay | Ctrl+Shift+I |
 
 Existem mais ações sem atalho definido, como salvar 15, 30, 60 ou 300 segundos.
 Todos mudam em **Captura > Atalhos**. No Wayland, o ambiente pode pedir confirmação e
 ter a palavra final sobre a combinação.
+
+## Capturas de tela
+
+A captura funciona com o replay e a gravação ligados ou desligados e não interrompe nenhum dos
+dois. **Capturar área** congela a tela: arraste para marcar, ajuste pelas bordas ou pelas setas
+(com Shift, de 10 em 10 pixels) e confirme com Enter ou dois cliques. `Ctrl+C` copia, `Ctrl+S`
+salva, e Esc ou o botão direito cancela. O arquivo é um recorte da imagem original.
+
+Em **Configurações > Capturas de tela** você muda o formato, o monitor, o cursor, o destino e se a
+área é salva ao soltar o mouse.
+
+### Atalho pelo KDE Plasma
+
+Se o atalho do RustClipper não chegar em um jogo, crie um no próprio Plasma: **Configurações do
+Sistema > Teclado > Atalhos > Adicionar novo > Comando ou script**, com um destes comandos.
+
+```
+rustclipper screenshot
+rustclipper screenshot --region
+```
+
+Com o AppImage, use o caminho completo do arquivo no lugar de `rustclipper`. Se outro programa, como
+o Spectacle, já usa a combinação, escolha outra: o RustClipper não altera atalhos do sistema.
+
+## Avisos
+
+Os avisos aparecem por cima da tela por 3 segundos, sem tirar o foco do jogo e sem receber
+cliques. Eles só dizem que algo foi salvo depois de o arquivo estar pronto. Em
+**Configurações > Notificações** você escolhe quando, onde e como eles aparecem e testa o
+resultado.
+
+No Windows eles ficam fora da gravação. No Linux o sistema não oferece isso, então, se a tela
+gravada for a mesma do aviso, **Avisos dentro da gravação** decide: mostrar mesmo assim, usar outro
+monitor, só tocar um som ou não mostrar. Capturas de tela retiram o aviso antes.
 
 ## Monitores
 
@@ -87,8 +122,26 @@ manualmente.
 
 ## Galeria, player e editor
 
-A galeria busca, filtra, renomeia, favorita, protege e manda para a lixeira. Barra de espaço
-mostra o arquivo selecionado sem sair dela. O editor abre pelo botão **Editar** do player;
+A galeria busca, filtra, renomeia, favorita, protege e exclui. Clique com o botão direito para
+ver todas as ações.
+
+| Tecla | Ação |
+|---|---|
+| Espaço | espiar sem sair da galeria |
+| Enter | abrir |
+| Ctrl+E | editar |
+| Delete | enviar para a lixeira |
+| Shift+Delete | excluir de vez, sempre com confirmação |
+| Ctrl+A, Esc | selecionar tudo, limpar a seleção |
+| F2 | renomear |
+| F5 | procurar arquivos novos |
+| Ctrl+F | buscar |
+| Ctrl+Shift+C | copiar o caminho |
+
+Se a lixeira não estiver disponível, nada é apagado: o programa avisa e pergunta antes de excluir
+de vez.
+
+O editor abre pelo menu do arquivo, pelo player ou pela página **Editor**, que lista as gravações;
 marque início e fim, divida e remova partes. O original nunca é alterado.
 
 - **Exportação rápida**: sem recodificar, corta nos quadros-chave.
@@ -115,7 +168,7 @@ rustclipper daemon
 rustclipper replay save --seconds 30
 rustclipper replay enable | disable
 rustclipper recording start | stop | pause | resume | toggle
-rustclipper screenshot
+rustclipper screenshot             # também: --fullscreen, --region, --monitor 1
 rustclipper microphone on | off | toggle
 rustclipper status --json
 rustclipper monitors

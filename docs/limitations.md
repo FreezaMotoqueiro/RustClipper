@@ -4,7 +4,9 @@
 
 - HDR e 10 bits. Conteúdo HDR é gravado como SDR, sem ajuste de tons próprio.
 - Corte inteligente, que recodificaria só as pontas.
-- Overlay dentro do jogo. Os avisos usam as notificações do sistema.
+- Painel de controle dentro do jogo. Só os avisos aparecem por cima da tela.
+- Botões nos avisos próprios, que não recebem cliques. As notificações do sistema oferecem abrir o
+  arquivo e a pasta.
 - Forma de onda do áudio no editor.
 - Redução de ruído por IA no microfone. Há filtros comuns.
 - Arrastar um clipe da galeria para outro programa.
@@ -19,6 +21,15 @@
   existe no Windows e no X11.
 - Atalhos globais no Wayland dependem do portal GlobalShortcuts. KDE Plasma e
   GNOME recentes oferecem; outros ambientes podem não oferecer.
+- No Wayland os avisos próprios usam o protocolo `wlr-layer-shell`, que o KDE Plasma, o sway e o
+  Hyprland têm. O GNOME não tem, e lá são usadas as notificações do sistema, que ele e o Plasma
+  podem silenciar em tela cheia.
+- No Linux não há como tirar o aviso da gravação. No Windows há, a partir da versão 2004 do
+  Windows 10.
+- No Windows, nada aparece por cima de um jogo em tela cheia exclusiva. Use janela sem bordas.
+- No Wayland, a captura de tela sem replay nem gravação depende do sistema, que pode pedir
+  permissão. A seleção de área aparece em um monitor só, e o RustClipper não sabe onde uma tela
+  está quando o portal não informa.
 - Tela cheia exclusiva e conteúdo protegido podem sair pretos. O programa não
   contorna proteções nem injeta código em jogos.
 - Quais codificadores existem depende da placa, do driver e da distribuição.

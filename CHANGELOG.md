@@ -15,18 +15,36 @@
   vários arquivos e espiada rápida com a barra de espaço.
 - Páginas próprias para Áudio, Vídeo e Atalhos, e Configurações separadas por categoria.
 - Ganho de sistema e microfone por jogo.
+- Avisos próprios por cima da tela, que não roubam o foco nem recebem cliques, com canto, monitor,
+  duração, opacidade e som ajustáveis em **Configurações > Notificações**. Onde o sistema não
+  permite, são usadas as notificações dele.
+- Captura de área (`Ctrl+Shift+F11`): a tela congela, você ajusta a área e salva ou copia.
+- `rustclipper screenshot` aceita `--fullscreen`, `--region` e `--monitor`, e liga o programa se
+  ele estiver fechado.
+- Capturas de tela em PNG, JPEG ou WebP, para arquivo, área de transferência ou os dois, com monitor
+  e cursor próprios.
+- Galeria: exclusão permanente com `Shift+Delete`, confirmação com a lista e o espaço, `Ctrl+A`,
+  `F2`, `F5`, `Ctrl+E`, `Ctrl+Shift+C`, abrir em outro programa e copiar a imagem.
+- O editor tem uma lista para escolher a gravação e abre vídeos de fora da galeria.
 
 ### Correções
 
 - Com o codificador abaixo do tempo real, o atraso crescia sem limite e uma gravação iniciada
   depois podia terminar vazia. Agora os quadros repetidos que chegariam tarde são descartados.
+- O primeiro clique direito na galeria fechava o próprio menu, e **Editar** só funcionava depois
+  de abrir um vídeo antes.
+- Capturas de tela funcionam com o replay desligado e usam a captura aberta quando ela existe, sem
+  novo pedido de permissão no Wayland e sem perder quadros da gravação.
+- Avisos do replay sumiam em jogos em tela cheia: o KDE Plasma silencia as notificações comuns
+  nessa situação e enquanto a tela é compartilhada.
+- Uma falha ao excluir vários arquivos não impede mais os outros, e cada falha é informada.
 - A prévia reduz o próprio ritmo quando o codificador está no limite.
 
 ### Alterações
 
 - `rustclipper open --page` aceita `record`, `audio`, `video` e `hotkeys`. Os nomes antigos
   `home`, `capture` e `editor` continuam funcionando.
-- As configurações da 0.2.1 são lidas sem conversão.
+- As configurações da 0.2.1 são lidas sem conversão, e o que você escolheu nelas é mantido.
 
 ## 0.2.1 (2026-12-28)
 

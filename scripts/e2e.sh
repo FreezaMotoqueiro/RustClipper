@@ -50,6 +50,26 @@ assert 'audio' in t, 'sem áudio'" || fail "$1"
     python3 -c "assert $level > -40, 'áudio mudo: $level dB'" || fail "$1 está mudo"
 }
 
+# image ARQUIVO LxA: tamanho exato e nenhum pixel transparente.
+image() {
+    [ "$(ffprobe -v error -show_entries stream=width,height -of csv=s=x:p=0 "$1")" = "$2" ] || fail "tamanho de $1"
+    ffmpeg -v error -i "$1" -f rawvideo -pix_fmt rgba - |
+        python3 -c "import sys; assert set(sys.stdin.buffer.read()[3::4]) == {255}" || fail "$1 tem transparência"
+}
+images() { find "$RUSTCLIPPER_HOME/videos" -name '*.png' | wc -l; }
+# Seleção de área com o teclado e o mouse de verdade, sobre a tela congelada.
+region() {
+    rc screenshot --region >"$work/area.txt" 2>&1 & region=$!
+    for _ in $(seq 100); do win=$(xdotool search --onlyvisible --name '^RustClipper' 2>/dev/null | tail -1) || true; [ -n "$win" ] && break; sleep 0.1; done
+    [ -n "$win" ] || fail "a seleção não abriu: $(cat "$work/area.txt")"
+    sleep 1
+}
+drag() {
+    xdotool mousemove "$1" "$2" mousedown 1; sleep 0.1
+    xdotool mousemove $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 0.1
+    xdotool mousemove "$3" "$4"; sleep 0.1; xdotool mouseup 1; sleep 0.2
+}
+
 display=":$((RANDOM % 500 + 100))"
 Xvfb "$display" -screen 0 1280x720x24 -nolisten tcp >/dev/null 2>&1 & pids+=($!)
 export DISPLAY=$display
@@ -72,6 +92,8 @@ first_run_done = true
 detect_games = false
 [video]
 fps = 30
+[screenshot]
+cursor = true
 [replay]
 seconds = 15
 [startup]
@@ -87,6 +109,23 @@ until_state "s['encoders_ready']"
 rc daemon 2>/dev/null && fail "segunda instância foi aceita"
 rc encoders | sed 's/^/   /'
 rc monitors | sed 's/^/   /'
+
+step "captura de tela com o replay e a gravação desligados"
+f=$(rc screenshot); image "$f" 1280x720
+f=$(rc screenshot --fullscreen); image "$f" 1280x720
+f=$(rc screenshot --monitor 1); image "$f" 1280x720
+rc screenshot --monitor 7 2>/dev/null && fail "capturou um monitor que não existe"
+[ "$(field "s['phase']")" = Idle ] || fail "a captura ficou aberta depois da imagem"
+n=$(images); shots=(); for _ in $(seq 10); do rc screenshot >/dev/null & shots+=($!); done; wait "${shots[@]}"
+[ "$(images)" = $((n + 10)) ] || fail "capturas seguidas perderam ou sobrescreveram arquivos"
+
+step "captura de área: seleção, ajuste, confirmação e cancelamento"
+n=$(images); region; drag 300 200 700 400
+xdotool key Right; xdotool key shift+Down; xdotool key Return
+wait $region || fail "$(cat "$work/area.txt")"
+image "$(head -1 "$work/area.txt")" 400x200
+region; drag 300 200 700 400; xdotool key Escape; wait $region || fail "cancelar não é erro"
+[ "$(images)" = $((n + 1)) ] || fail "o cancelamento deixou arquivo"
 
 step "replay com histórico parcial"
 rc replay enable
@@ -108,7 +147,13 @@ check "$rec" 4.5 9
 [ "$(field "s['replay_enabled'] and s['phase']=='Capturing'")" = True ] || fail "o replay parou junto com a gravação"
 
 step "captura de tela"
-f=$(rc screenshot); [ "$(ffprobe -v error -show_entries stream=width,height -of csv=p=0 "$f")" = 1280,720 ] || fail "imagem"
+lost=$(field "s['outputs'][0]['lost']")
+for a in "" --fullscreen "--monitor 1"; do
+    # shellcheck disable=SC2086
+    f=$(rc screenshot $a); image "$f" 1280x720
+done
+[ "$(field "s['outputs'][0]['lost']")" = "$lost" ] || fail "a imagem custou quadros à gravação"
+[ "$(grep -c 'captura em andamento' "$RUSTCLIPPER_HOME/state/logs/captura.log")" -ge 3 ] || fail "não usou a captura aberta"
 
 step "queda do servidor de áudio não interrompe a captura"
 kill $pulse; sleep 2

@@ -65,6 +65,39 @@ try {
     Need (Run 'monitors') 'monitores'
     Need (Run 'encoders') 'codificadores'
 
+    # Sem replay nem gravação. O leitor de PNG do .NET confere o arquivo.
+    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+    function Shot([string[]]$Arguments) {
+        $r = Run (@('screenshot') + $Arguments)
+        Need $r "captura de tela $Arguments"
+        $file = ($r.Out -split "`r?`n")[0]
+        $image = [System.Drawing.Bitmap]::new($file)
+        Write-Host "imagem: $($image.Width)x$($image.Height), $((Get-Item $file).Length) bytes, alfa $($image.GetPixel(0, 0).A)"
+        if ($image.Width -lt 640 -or $image.GetPixel(0, 0).A -ne 255) { throw 'imagem inválida' }
+        $image.Dispose()
+    }
+    Shot @()
+    Shot @('--fullscreen')
+    Shot @('--monitor', '1')
+    if ((Run @('screenshot', '--monitor', '9')).Code -eq 0) { throw 'capturou um monitor que não existe' }
+
+    Write-Host '== seleção de área cancelada com Esc'
+    $region = Start-Process $exe @('screenshot', '--region') -PassThru -NoNewWindow
+    $null = $region.Handle
+    $window = $null
+    for ($i = 0; $i -lt 60 -and -not $window; $i++) {
+        Start-Sleep -Milliseconds 250
+        $window = Get-Process RustClipper -ErrorAction Ignore | Where-Object MainWindowTitle -like 'RustClipper:*'
+    }
+    if (-not $window) { throw 'a seleção não abriu' }
+    Start-Sleep 1
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    if (-not $region.WaitForExit(10000)) { $region.Kill(); throw 'Esc não fechou a seleção' }
+    if ($region.ExitCode -ne 0) { throw "cancelar a seleção terminou com código $($region.ExitCode)" }
+    $images = @(Get-ChildItem -Recurse $env:RUSTCLIPPER_HOME -Filter *.png)
+    if ($images.Count -ne 3) { throw "esperava 3 imagens, há $($images.Count)" }
+    if (-not (Select-String 'avisos próprios disponíveis.*hidden_from_capture: true' $log)) { throw 'avisos próprios indisponíveis' }
+
     if ((Run @('status', '--recording')).Code -eq 0) { throw 'gravação que não existe' }
     $r = Run @('recording', 'start')
     if ($r.Code -eq 0) {

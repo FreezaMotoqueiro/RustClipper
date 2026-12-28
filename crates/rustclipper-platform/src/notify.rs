@@ -10,6 +10,8 @@ const ASKING: u32 = 4;
 struct Simple {
     title: String,
     body: String,
+    /// O Windows não oferece a troca de um aviso por outro nesta biblioteca.
+    #[cfg_attr(windows, expect(dead_code))]
     group: Option<&'static str>,
 }
 

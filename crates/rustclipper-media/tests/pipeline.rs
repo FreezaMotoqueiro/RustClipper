@@ -17,7 +17,7 @@ use rustclipper_media::recorder::{Limits, Recorder, RecorderEvent};
 use rustclipper_media::{clock_now, gif, info, replay_save};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn encoder(id: &str) -> Encoder {
     rustclipper_media::init().unwrap();
