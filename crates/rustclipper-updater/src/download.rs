@@ -273,3 +273,15 @@ fn transfer(
     file.sync_all()?;
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lack_of_space_is_noticed_before_downloading() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(need_space(d.path(), 1).is_ok());
+        assert!(matches!(need_space(d.path(), u64::MAX), Err(Error::Space(n)) if n > 0));
+    }
+}
