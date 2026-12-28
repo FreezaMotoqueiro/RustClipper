@@ -28,7 +28,7 @@ sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 test-server = ["rustclipper-updater/test-server"]
 
 [target.'cfg(unix)'.dependencies]
-signal-hook = "0.3"
+signal-hook = "0.4"
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -15,7 +15,7 @@ use std::time::Duration;
 pub fn run(dirs: AppDirs) -> Result<()> {
     dirs.create()?;
     let lock = std::fs::File::create(dirs.state.join("daemon.lock"))?;
-    if fs4::fs_std::FileExt::try_lock_exclusive(&lock).is_ok_and(|ok| !ok) {
+    if matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
         bail!("o RustClipper já está em execução");
     }
     rustclipper_media::init()?;
