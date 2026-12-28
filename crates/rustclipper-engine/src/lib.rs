@@ -3,6 +3,7 @@
 pub mod client;
 pub mod ipc;
 mod journal;
+mod monitor;
 pub mod protocol;
 mod recording;
 mod server;

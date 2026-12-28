@@ -18,6 +18,10 @@ fonte ─► conversão ─► codificador ─► pacotes ─┬─► buffer do
 O vídeo é codificado **uma vez**. O replay e a gravação consomem os mesmos
 pacotes, e salvar um replay só copia pacotes para um contêiner.
 
+A interface pede ao processo de captura a prévia e os medidores por conexões próprias,
+só enquanto os mostra. Sem captura ativa, o mesmo processo abre a fonte e o áudio em baixo
+custo, sem codificar, e fecha tudo antes de uma captura começar.
+
 | Crate | Responsabilidade |
 |---|---|
 | `rustclipper-core` | configurações, buffer do replay, linha do tempo, nomes, idiomas; sem E/S de mídia |
@@ -25,7 +29,7 @@ pacotes, e salvar um replay só copia pacotes para um contêiner.
 | `rustclipper-platform` | monitores, janelas, portal, atalhos, bandeja, jogos, início automático |
 | `rustclipper-library` | biblioteca de mídia em SQLite |
 | `rustclipper-engine` | estado do processo de captura e comunicação local |
-| `rustclipper-ui` | interface egui |
+| `rustclipper-ui` | interface egui: `nav.rs` (topo), `theme/` (cores, ícones, controles), `components/` (prévia, mixer, clipes), `pages/` |
 | `rustclipper-updater` | consulta, assinatura, download e troca de versão ([detalhes](docs/UPDATER.md)) |
 | `rustclipper-update-helper` | processo auxiliar que troca os arquivos com o programa fechado |
 | `rustclipper-app` | executável e linha de comando |

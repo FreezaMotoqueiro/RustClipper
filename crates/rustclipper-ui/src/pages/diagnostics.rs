@@ -143,6 +143,10 @@ fn report(core: &Core, hide: bool) -> String {
         }
         settings.games.clear();
         settings.audio.apps.clear();
+        settings.audio.app_mix.clear();
+        settings.audio.names.clear();
+        settings.audio.order.clear();
+        settings.interface.gallery_game = None;
     }
     let _ = writeln!(s, "{} / {}\n", std::env::consts::OS, std::env::consts::ARCH);
     let _ = writeln!(s, "GStreamer: {}", rustclipper_media::gstutil::version());
@@ -180,7 +184,7 @@ pub fn about(ui: &mut Ui, core: &mut Core) {
             let logo = core.logo(ui.ctx());
             ui.add(Image::new((logo, vec2(64.0, 64.0))));
             ui.vertical(|ui| {
-                ui.label(theme::bold(rustclipper_core::APP_NAME, 22.0));
+                ui.label(theme::bold(rustclipper_core::APP_NAME, theme::size::TITLE));
                 ui.label(theme::muted(tr_with("about.version", &[("version", rustclipper_core::VERSION)])));
                 let build = [
                     ("commit", rustclipper_core::commit()),
@@ -191,7 +195,7 @@ pub fn about(ui: &mut Ui, core: &mut Core) {
         });
         ui.add_space(8.0);
         ui.label(tr("about.text"));
-        ui.add(Label::new(theme::muted(tr("about.privacy"))).wrap());
+        ui.add(Label::new(theme::muted(tr("about.privacy"))).wrap().halign(Align::LEFT));
         let repo = rustclipper_engine::updater::REPOSITORY_URL;
         ui.horizontal(|ui| {
             ui.hyperlink_to(tr("about.source"), repo).on_hover_text(repo);

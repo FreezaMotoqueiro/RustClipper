@@ -2,6 +2,32 @@
 
 ## Não lançado
 
+### Novidades
+
+- Interface refeita: navegação no topo, tema preto e vermelho em todas as páginas e uma
+  página **Gravar** com fonte, gravação, replay, prévia, dados da captura e clipes recentes.
+- Mixer de áudio na página Gravar e em Áudio: medidores do sinal real em dBFS, ganho por
+  canal de −60 a +12 dB, silêncio que preserva o ganho, nomes e ordem dos canais. Tudo muda
+  sem reiniciar a captura e fica salvo.
+- Prévia da fonte antes e durante a captura, com detalhe Econômico, Equilibrado, Alto ou
+  desligada, tela cheia e ampliada.
+- Galeria com abas por tipo, ordem crescente ou decrescente, filtros lembrados, seleção de
+  vários arquivos e espiada rápida com a barra de espaço.
+- Páginas próprias para Áudio, Vídeo e Atalhos, e Configurações separadas por categoria.
+- Ganho de sistema e microfone por jogo.
+
+### Correções
+
+- Com o codificador abaixo do tempo real, o atraso crescia sem limite e uma gravação iniciada
+  depois podia terminar vazia. Agora os quadros repetidos que chegariam tarde são descartados.
+- A prévia reduz o próprio ritmo quando o codificador está no limite.
+
+### Alterações
+
+- `rustclipper open --page` aceita `record`, `audio`, `video` e `hotkeys`. Os nomes antigos
+  `home`, `capture` e `editor` continuam funcionando.
+- As configurações da 0.2.1 são lidas sem conversão.
+
 ## 0.2.1 (2026-12-28)
 
 ### Novidades

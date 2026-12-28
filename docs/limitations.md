@@ -7,6 +7,8 @@
 - Overlay dentro do jogo. Os avisos usam as notificações do sistema.
 - Forma de onda do áudio no editor.
 - Redução de ruído por IA no microfone. Há filtros comuns.
+- Arrastar um clipe da galeria para outro programa.
+- Atalhos diferentes por jogo.
 - Uso de GPU e memória de vídeo por processo na página Desempenho.
 - Tratamento próprio para bloqueio de tela e suspensão.
 - Flatpak e atualizações parciais: cada versão é baixada inteira.
@@ -21,8 +23,16 @@
   contorna proteções nem injeta código em jogos.
 - Quais codificadores existem depende da placa, do driver e da distribuição.
 
+- No Wayland a prévia sem captura só aparece depois de você escolher a tela no sistema.
+- A lista de aplicativos com áudio depende do PipeWire no Linux.
+- Se a janela do RustClipper estiver no monitor capturado, ela aparece na prévia.
+
 ## De desempenho
 
 - Sem codificação por hardware, a CPU faz tudo. Isso pesa em jogos.
 - No X11 os quadros passam pela memória comum.
+- Sem placa de vídeo, a janela com a prévia aberta também é desenhada pela CPU. Use o
+  detalhe Econômico ou desligue a prévia.
+- Se o codificador não alcança o FPS pedido, quadros são descartados para o atraso não
+  crescer, e o arquivo fica com menos quadros por segundo.
 - Vários monitores separados usam um codificador cada.

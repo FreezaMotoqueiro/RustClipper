@@ -26,11 +26,27 @@ pub struct Stream {
 
 /// Sessão autorizada pelo usuário. A captura vale enquanto ela existir.
 pub struct ScreenCast {
-    pub fd: Arc<OwnedFd>,
+    fd: Mutex<Arc<OwnedFd>>,
     pub streams: Vec<Stream>,
     /// Permite retomar sem perguntar de novo, se o ambiente suportar.
     pub token: Option<String>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
+    renew: tokio::sync::mpsc::UnboundedSender<std::sync::mpsc::Sender<ashpd::Result<OwnedFd>>>,
+}
+
+impl ScreenCast {
+    pub fn fd(&self) -> Arc<OwnedFd> {
+        self.fd.lock().clone()
+    }
+
+    /// Abre outra conexão com o PipeWire na mesma sessão. Cada pipeline usa a
+    /// sua: o protocolo não aceita dois clientes em uma conexão.
+    pub fn renew(&self) -> Result<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.renew.send(tx).ok().context("a sessão do portal terminou")?;
+        *self.fd.lock() = Arc::new(rx.recv_timeout(Duration::from_secs(3))??);
+        Ok(())
+    }
 }
 
 impl Drop for ScreenCast {
@@ -55,10 +71,18 @@ pub fn request(multiple: bool, windows: bool, cursor: bool, token: Option<String
         };
         rt.block_on(async move {
             match open(multiple, windows, cursor, token).await {
-                Ok((cast, keep)) => {
+                Ok((cast, proxy, keep, mut renewals)) => {
                     let _ = tx.send(Ok(cast));
                     // A conexão D-Bus mantém a sessão viva até o fim do uso.
-                    let _ = stopped.await;
+                    let mut stopped = stopped;
+                    loop {
+                        tokio::select! {
+                            _ = &mut stopped => break,
+                            Some(answer) = renewals.recv() => {
+                                let _ = answer.send(proxy.open_pipe_wire_remote(&keep, Default::default()).await);
+                            }
+                        }
+                    }
                     let _ = keep.close().await;
                 }
                 Err(e) => {
@@ -77,12 +101,10 @@ pub fn was_denied(e: &anyhow::Error) -> bool {
     e.chain().any(|c| matches!(c.downcast_ref::<ashpd::Error>(), Some(ashpd::Error::Response(_))))
 }
 
-async fn open(
-    multiple: bool,
-    windows: bool,
-    cursor: bool,
-    token: Option<String>,
-) -> Result<(ScreenCast, ashpd::desktop::Session<Screencast>)> {
+type Renewals = tokio::sync::mpsc::UnboundedReceiver<std::sync::mpsc::Sender<ashpd::Result<OwnedFd>>>;
+type Opened = (ScreenCast, Screencast, ashpd::desktop::Session<Screencast>, Renewals);
+
+async fn open(multiple: bool, windows: bool, cursor: bool, token: Option<String>) -> Result<Opened> {
     let proxy = Screencast::new().await.context("o portal de captura de tela não está disponível")?;
     let session = proxy.create_session(Default::default()).await?;
     let available = proxy.available_source_types().await.unwrap_or(SourceType::MONITOR);
@@ -122,7 +144,9 @@ async fn open(
         })
         .collect();
     let token = response.restore_token().map(String::from);
-    Ok((ScreenCast { fd: Arc::new(fd), streams, token, stop: None }, session))
+    let (renew, renewals) = tokio::sync::mpsc::unbounded_channel();
+    let cast = ScreenCast { fd: Mutex::new(Arc::new(fd)), streams, token, stop: None, renew };
+    Ok((cast, proxy, session, renewals))
 }
 
 /// Captura uma imagem pelo portal. Devolve o arquivo criado por ele.

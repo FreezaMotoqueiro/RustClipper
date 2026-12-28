@@ -1,9 +1,10 @@
-use super::home::state;
+use super::record::state;
+use super::settings::folder_row;
 use super::two;
-use crate::core::{Core, name};
-use crate::theme;
+use crate::core::{Core, Page, decimal, name};
+use crate::{hotkey_field, theme};
 use eframe::egui::*;
-use rustclipper_core::estimate::{clock, human_bytes, replay_bytes};
+use rustclipper_core::estimate::{clock, human_bytes, replay_bytes, short};
 use rustclipper_core::i18n::{tr, tr_with};
 use rustclipper_core::settings::*;
 use rustclipper_engine::protocol::Command;
@@ -19,16 +20,16 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
             }
             let (color, text) = state(&s);
             theme::dot(ui, color);
-            ui.label(theme::bold(text, 15.0));
+            ui.label(theme::bold(text, theme::size::SECTION));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let ready = s.replay_enabled && s.replay_available_ms > 0;
                 ui.add_enabled_ui(ready, |ui| {
                     if theme::primary(ui, tr("home.save_replay")).clicked() {
                         core.backend.send(Command::SaveReplay { seconds: None });
                     }
-                    for (secs, label) in [(60, "1 min"), (30, "30 s"), (15, "15 s")] {
+                    for secs in [60, 30, 15] {
                         if secs < s.replay_seconds
-                            && ui.button(label).on_hover_text(tr("replay.save_last")).clicked()
+                            && ui.button(short(secs)).on_hover_text(tr("replay.save_last")).clicked()
                         {
                             core.backend.send(Command::SaveReplay { seconds: Some(secs) });
                         }
@@ -44,12 +45,12 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
         });
         let (have, want) = (s.replay_available_ms as f64 / 1000.0, s.replay_seconds.max(1) as f64);
         ui.add_space(6.0);
-        theme::bar(ui, (have / want) as f32, theme::ACCENT, 14.0);
+        theme::bar(ui, (have / want) as f32, theme::ACCENT, 6.0);
         ui.horizontal(|ui| {
             ui.label(theme::muted(tr("replay.available")));
-            ui.label(theme::bold(clock(have.min(want)), 13.5));
+            ui.label(theme::bold(clock(have.min(want)), theme::size::SECONDARY));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(theme::bold(clock(want), 13.5));
+                ui.label(theme::bold(clock(want), theme::size::SECONDARY));
                 ui.label(theme::muted(tr("replay.configured")));
             });
         });
@@ -64,12 +65,31 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
             &[
                 (tr("replay.ram"), human_bytes(s.replay_ram)),
                 (tr("replay.cache"), human_bytes(s.replay_disk)),
-                (tr("replay.bitrate"), format!("{:.1} Mbps", bitrate / 1000.0)),
-                (tr("replay.storage"), name("storage", &core.settings.replay.storage)),
+                (tr("replay.bitrate"), format!("{} Mbps", decimal(bitrate / 1000.0, 1))),
+                (tr("home.free"), human_bytes(s.free_space)),
             ],
         );
     });
     two(ui, core, duration_card, storage_card);
+    two(ui, core, behavior_card, |ui, core| {
+        theme::card(ui, tr("nav.hotkeys"), |ui| {
+            let keys = ["save_replay", "save_replay_15", "save_replay_30", "save_replay_60", "toggle_replay"];
+            hotkey_field::list(ui, core, &keys);
+        });
+        theme::card(ui, tr("replay.output"), |ui| {
+            folder_row(ui, core);
+            let n = core.settings.games.iter().filter(|g| g.replay_secs.is_some() || g.auto_replay).count();
+            theme::row(ui, tr("replay.profiles"), tr("replay.profiles_hint"), |ui| {
+                if ui.button(tr("nav.games")).clicked() {
+                    core.page = Page::Games;
+                }
+                ui.label(theme::muted(n.to_string()));
+            });
+        });
+    });
+}
+
+fn behavior_card(ui: &mut Ui, core: &mut Core) {
     theme::card(ui, tr("replay.behavior"), |ui| {
         let s = &mut core.settings;
         theme::toggle_row(ui, tr("startup.replay"), "", &mut s.startup.replay_on_start);
@@ -90,8 +110,7 @@ pub fn duration_card(ui: &mut Ui, core: &mut Core) {
         let secs = &mut core.settings.replay.seconds;
         ui.horizontal_wrapped(|ui| {
             for p in REPLAY_PRESETS {
-                let label = if p < 60 { format!("{p} s") } else { format!("{} min", p / 60) };
-                if ui.selectable_label(*secs == p, label).clicked() {
+                if ui.selectable_label(*secs == p, short(p)).clicked() {
                     *secs = p;
                 }
             }

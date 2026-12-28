@@ -1,57 +1,156 @@
-use super::capture::{advanced_card, folder_row};
-use super::two;
-use crate::core::{Core, Page, name};
-use crate::{hotkey_field, theme};
-use eframe::egui::*;
+//! Configurações do programa, por categoria.
+
+use super::{audio, hotkeys};
+use crate::core::{Category, Core, Page, name};
+use crate::theme::{self, size};
+use eframe::egui::{Rect, *};
 use rustclipper_core::i18n::tr;
 use rustclipper_core::settings::*;
 
+const WIDTH: f32 = 190.0;
+
+/// Lista de categorias à esquerda.
+pub fn categories(ui: &mut Ui, core: &mut Core) {
+    let own = |c| (Page::Settings, c);
+    let general = Category::General;
+    let all = [
+        (own(general), "settings.general"),
+        (own(Category::Appearance), "settings.appearance"),
+        (own(Category::Storage), "capture.storage"),
+        (own(Category::Hotkeys), "nav.hotkeys"),
+        (own(Category::Devices), "settings.devices"),
+        (own(Category::Notifications), "settings.notifications"),
+        ((Page::Updates, general), "nav.updates"),
+        ((Page::Diagnostics, general), "nav.diagnostics"),
+        ((Page::About, general), "nav.about"),
+    ];
+    Panel::left("settings-list")
+        .exact_size(WIDTH)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Frame::new().inner_margin(Margin { right: theme::PAD as i8, ..Default::default() }))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for ((page, category), label) in all {
+                let on = core.page == page && (page != Page::Settings || core.category == category);
+                if entry(ui, &rustclipper_core::i18n::tr_dyn(label), on).clicked() {
+                    (core.page, core.category) = (page, category);
+                }
+            }
+        });
+}
+
+fn entry(ui: &mut Ui, label: &str, on: bool) -> Response {
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
+    r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, label));
+    let p = ui.painter();
+    if on || r.hovered() || r.has_focus() {
+        p.rect_filled(rect, theme::radius::BUTTON, if on { theme::PANEL } else { theme::PANEL2 });
+    }
+    if on {
+        let mark = Rect::from_min_size(rect.min + vec2(0.0, 7.0), vec2(3.0, rect.height() - 14.0));
+        p.rect_filled(mark, 1.0, theme::ACCENT);
+    }
+    if r.has_focus() {
+        p.rect_stroke(rect, theme::radius::BUTTON, Stroke::new(1.5, theme::TEXT), StrokeKind::Inside);
+    }
+    let font = if on { theme::bold_font(size::BODY) } else { FontId::proportional(size::BODY) };
+    let color = if on || r.hovered() { theme::TEXT } else { theme::TEXT2 };
+    p.text(rect.left_center() + vec2(14.0, 0.0), Align2::LEFT_CENTER, label, font, color);
+    r.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 pub fn show(ui: &mut Ui, core: &mut Core) {
-    theme::header(ui, tr("nav.settings"), tr("settings.subtitle"));
-    updates_card(ui, core);
-    two(
-        ui,
-        core,
-        |ui, core| {
+    let subtitle = tr("settings.subtitle");
+    match core.category {
+        Category::General => {
+            theme::header(ui, tr("settings.general"), subtitle);
             general(ui, core);
-            theme::card(ui, tr("settings.notifications"), |ui| {
+        }
+        Category::Appearance => {
+            theme::header(ui, tr("settings.appearance"), subtitle);
+            appearance(ui, core);
+        }
+        Category::Storage => {
+            theme::header(ui, tr("capture.storage"), subtitle);
+            storage(ui, core);
+            screenshots(ui, core);
+        }
+        Category::Hotkeys => hotkeys::show(ui, core),
+        Category::Devices => {
+            theme::header(ui, tr("settings.devices"), tr("settings.devices_hint"));
+            theme::card(ui, "", |ui| {
+                audio::devices(ui, core);
+                theme::divider(ui);
+                ui.horizontal(|ui| {
+                    if ui.button(tr("capture.refresh")).clicked() {
+                        core.backend.refresh_sources();
+                    }
+                    if ui.button(tr("mixer.open")).clicked() {
+                        core.page = Page::Audio;
+                    }
+                });
+            });
+        }
+        Category::Notifications => {
+            theme::header(ui, tr("settings.notifications"), subtitle);
+            theme::card(ui, "", |ui| {
                 let n = &mut core.settings.notifications;
                 theme::toggle_row(ui, tr("notify.enabled"), "", &mut n.enabled);
                 theme::toggle_row(ui, tr("notify.games"), "", &mut n.during_games);
                 theme::toggle_row(ui, tr("notify.sound"), "", &mut n.sound);
             });
-            theme::card(ui, tr("settings.screenshot"), |ui| {
-                let s = &mut core.settings.screenshot;
-                theme::row(ui, tr("screenshot.format"), "", |ui| {
-                    theme::combo(ui, "image", &mut s.format, ImageFormat::ALL, |f| f.ext().to_uppercase())
-                });
-                if s.format != ImageFormat::Png {
-                    theme::row(ui, tr("screenshot.quality"), "", |ui| {
-                        ui.add(Slider::new(&mut s.quality, 1..=100))
-                    });
-                }
-                theme::toggle_row(ui, tr("capture.cursor"), "", &mut s.cursor);
+        }
+    }
+}
+
+fn appearance(ui: &mut Ui, core: &mut Core) {
+    theme::card(ui, "", |ui| {
+        let i = &mut core.settings.interface;
+        let all =
+            [PreviewQuality::Off, PreviewQuality::Economy, PreviewQuality::Balanced, PreviewQuality::High];
+        theme::row(ui, tr("preview.quality"), tr("preview.quality_hint"), |ui| {
+            theme::combo(ui, "preview-quality", &mut i.preview, &all, |q| name("preview_quality", q))
+        });
+        theme::toggle_row(ui, tr("settings.motion"), tr("settings.motion_hint"), &mut i.reduce_motion);
+        theme::row(ui, tr("settings.thumbnails"), tr("settings.thumbnails_hint"), |ui| {
+            theme::range(ui, &mut i.thumbnail_width, 160.0, 420.0, 190.0, tr("settings.thumbnails"))
+        });
+    });
+}
+
+fn screenshots(ui: &mut Ui, core: &mut Core) {
+    theme::card(ui, tr("settings.screenshot"), |ui| {
+        let s = &mut core.settings.screenshot;
+        theme::row(ui, tr("screenshot.format"), "", |ui| {
+            theme::combo(ui, "image", &mut s.format, ImageFormat::ALL, |f| f.ext().to_uppercase())
+        });
+        if s.format != ImageFormat::Png {
+            theme::row(ui, tr("screenshot.quality"), "", |ui| {
+                ui.add(DragValue::new(&mut s.quality).range(1..=100).suffix(" %"))
             });
-        },
-        |ui, core| {
-            theme::card(ui, tr("settings.hotkeys"), |ui| {
-                if core.is_wayland() {
-                    ui.label(theme::muted(tr("hotkey.wayland")));
-                }
-                let actions = HOTKEY_ACTIONS.map(|(a, _)| a);
-                hotkey_field::list(ui, core, &actions);
-                if ui.button(tr("hotkey.reset")).clicked() {
-                    core.settings.hotkeys = Settings::default().hotkeys;
-                }
-            });
-            storage(ui, core);
-        },
-    );
-    advanced_card(ui, core);
+        }
+        theme::toggle_row(ui, tr("capture.cursor"), "", &mut s.cursor);
+    });
+}
+
+/// Pasta dos vídeos.
+pub fn folder_row(ui: &mut Ui, core: &mut Core) {
+    let root = core.library_root();
+    theme::row(ui, tr("storage.folder"), &root.display().to_string(), |ui| {
+        if ui.button(tr("common.change")).clicked()
+            && let Some(d) = rfd::FileDialog::new().set_directory(&root).pick_folder()
+        {
+            core.settings.storage.library = Some(d);
+        }
+        if core.settings.storage.library.is_some() && ui.button(tr("common.default")).clicked() {
+            core.settings.storage.library = None;
+        }
+    });
 }
 
 fn general(ui: &mut Ui, core: &mut Core) {
-    theme::card(ui, tr("settings.general"), |ui| {
+    theme::card(ui, "", |ui| {
         let s = &mut core.settings;
         theme::row(ui, tr("settings.language"), "", |ui| {
             theme::combo(ui, "language", &mut s.interface.language, Language::ALL, |l| name("language", l))
@@ -98,7 +197,7 @@ pub fn startup_rows(ui: &mut Ui, s: &mut Settings) {
 }
 
 fn storage(ui: &mut Ui, core: &mut Core) {
-    theme::card(ui, tr("capture.storage"), |ui| {
+    theme::card(ui, "", |ui| {
         folder_row(ui, core);
         let cache = core.settings.storage.cache.clone().unwrap_or_else(|| core.dirs.cache.clone());
         theme::row(ui, tr("storage.cache"), &cache.display().to_string(), |ui| {
@@ -116,28 +215,17 @@ fn storage(ui: &mut Ui, core: &mut Core) {
             ui.label(rustclipper_core::estimate::human_bytes(used));
         });
         let s = &mut core.settings.storage;
+        theme::row(ui, tr("storage.template"), tr("storage.template_hint"), |ui| {
+            ui.add(TextEdit::singleline(&mut s.template).desired_width(230.0));
+        });
+        theme::row(ui, tr("storage.min_free"), "", |ui| {
+            ui.add(DragValue::new(&mut s.min_free_mb).range(200..=1_000_000).suffix(" MB").speed(10.0))
+        });
         theme::toggle_row(ui, tr("storage.auto_clean"), tr("storage.auto_clean_hint"), &mut s.auto_clean);
         if s.auto_clean {
             theme::row(ui, tr("storage.limit"), "", |ui| {
                 ui.add(DragValue::new(&mut s.library_limit_gb).range(1..=100_000).suffix(" GB"))
             });
         }
-    });
-}
-
-/// Resumo com acesso à página de atualizações.
-fn updates_card(ui: &mut Ui, core: &mut Core) {
-    theme::card(ui, tr("nav.updates"), |ui| {
-        let (text, color) = super::updates::state(&core.status.updates);
-        ui.horizontal(|ui| {
-            theme::dot(ui, color);
-            ui.label(text);
-            ui.label(theme::muted(format!("RustClipper {}", rustclipper_core::VERSION)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(tr("update.prefs")).clicked() {
-                    core.page = Page::Updates;
-                }
-            });
-        });
     });
 }

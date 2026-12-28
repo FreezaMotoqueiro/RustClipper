@@ -43,7 +43,9 @@ xdg-desktop-portal-wlr. Sem GPU, veja a variável `XDPW` no script.
 | detecção de jogos | `rustclipper-platform/src/games.rs` |
 | atualizações | `rustclipper-updater/`, com o fluxo em `docs/UPDATER.md` |
 | publicação | `xtask/`, `.github/workflows/release.yml`, `scripts/publish-release.sh` |
-| páginas | `rustclipper-ui/src/pages/` |
+| páginas e navegação | `rustclipper-ui/src/pages/`, `nav.rs` |
+| cores, ícones e controles | `rustclipper-ui/src/theme/` |
+| prévia e medidores | `rustclipper-media/src/{preview,meter}.rs`, `rustclipper-engine/src/monitor.rs` e `rustclipper-ui/src/components/` |
 
 Depois de alterar dependências, rode
 `scripts/licenses.py > docs/dependencias.md`. Depois de alterar o ícone em

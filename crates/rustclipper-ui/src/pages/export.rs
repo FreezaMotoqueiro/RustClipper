@@ -1,7 +1,7 @@
 //! Painel de exportação do editor.
 
-use super::capture::{RESOLUTIONS, resolution_name};
 use super::player::Picture;
+use super::video::{RESOLUTIONS, resolution_name};
 use crate::core::{Core, name};
 use crate::theme;
 use anyhow::{Context as _, Result, bail};
@@ -105,7 +105,7 @@ impl Export {
         crop: &mut Option<Area>,
     ) {
         self.poll(core, ui.ctx());
-        ui.label(theme::bold(tr("export.title"), 15.0));
+        ui.label(theme::bold(tr("export.title"), theme::size::SECTION));
         ui.horizontal(|ui| {
             for (k, label) in
                 [(Kind::Fast, tr("export.fast")), (Kind::Precise, tr("export.precise")), (Kind::Gif, "GIF")]
@@ -178,11 +178,6 @@ impl Export {
                 r.cancel.cancel();
             }
             ui.ctx().request_repaint_after(Duration::from_millis(100));
-        } else if theme::primary(ui, tr("export.start")).clicked() {
-            match self.start(core, item, info, kept, *crop) {
-                Ok(r) => self.running = Some(r),
-                Err(e) => core.toast(format!("{e:#}"), true),
-            }
         }
         if let Some(p) = self.last.clone() {
             ui.horizontal(|ui| {
@@ -199,6 +194,26 @@ impl Export {
                 }
             });
         }
+    }
+
+    /// Botão principal do editor. As opções ficam no painel ao lado.
+    pub fn button(
+        &mut self,
+        ui: &mut Ui,
+        core: &mut Core,
+        item: &Item,
+        info: &MediaInfo,
+        kept: &[Range],
+        crop: Option<Area>,
+    ) {
+        ui.add_enabled_ui(self.running.is_none(), |ui| {
+            if theme::primary(ui, tr("export.start")).clicked() {
+                match self.start(core, item, info, kept, crop) {
+                    Ok(r) => self.running = Some(r),
+                    Err(e) => core.toast(format!("{e:#}"), true),
+                }
+            }
+        });
     }
 
     fn folder(&self, core: &Core, item: &Item) -> PathBuf {
@@ -275,7 +290,10 @@ impl Export {
         if self.kind == Kind::Precise && self.tracks.contains(&true) {
             theme::row(ui, tr("audio.volume"), "", |ui| {
                 let mut percent = self.volume * 100.0;
-                if ui.add(Slider::new(&mut percent, 0.0..=300.0).suffix(" %").fixed_decimals(0)).changed() {
+                if ui
+                    .add(DragValue::new(&mut percent).range(0.0..=300.0).suffix(" %").fixed_decimals(0))
+                    .changed()
+                {
                     self.volume = percent / 100.0;
                 }
             });
@@ -296,7 +314,9 @@ impl Export {
         theme::row(ui, tr("gif.width"), "", |ui| {
             ui.add(DragValue::new(&mut g.width).range(64..=source.min(1920)).suffix(" px"))
         });
-        theme::row(ui, "FPS", tr("gif.fps_hint"), |ui| ui.add(Slider::new(&mut g.fps, 5..=gif::MAX_FPS)));
+        theme::row(ui, "FPS", tr("gif.fps_hint"), |ui| {
+            ui.add(DragValue::new(&mut g.fps).range(5..=gif::MAX_FPS))
+        });
         theme::row(ui, tr("gif.colors"), "", |ui| {
             theme::combo(ui, "colors", &mut g.colors, &[256, 128, 64, 32, 16], |c| c.to_string())
         });

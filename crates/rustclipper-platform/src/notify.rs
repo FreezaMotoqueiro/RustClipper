@@ -13,13 +13,20 @@ pub fn send(title: &str, body: &str, sound: bool) {
     }
 }
 
-/// Notificação com botões. `answer` recebe o identificador do escolhido, ou
+/// Notificação com botões, que some sozinha se `brief`. `answer` recebe o identificador do escolhido, ou
 /// `default` ao clicar no texto; nada é chamado se ela for fechada.
-pub fn ask(title: &str, body: &str, actions: &[(&str, &str)], answer: impl Fn(&str) + Send + 'static) {
+pub fn ask(
+    title: &str,
+    body: &str,
+    actions: &[(&str, &str)],
+    brief: bool,
+    sound: bool,
+    answer: impl Fn(&str) + Send + 'static,
+) {
     let (title, body) = (title.to_string(), body.to_string());
     let actions: Vec<_> = actions.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     let r = std::thread::Builder::new().name("notify".into()).spawn(move || {
-        if let Err(e) = show_actions(&title, &body, &actions, answer) {
+        if let Err(e) = show_actions(&title, &body, &actions, brief, sound, answer) {
             tracing::warn!("notificação não exibida: {e}");
         }
     });
@@ -33,14 +40,22 @@ fn show_actions(
     title: &str,
     body: &str,
     actions: &[(String, String)],
+    brief: bool,
+    sound: bool,
     answer: impl Fn(&str) + Send + 'static,
 ) -> anyhow::Result<()> {
     let mut n = notify_rust::Notification::new();
     n.appname(rustclipper_core::APP_NAME)
         .icon(rustclipper_core::APP_ID)
         .summary(title)
-        .body(body)
+        .body(&escaped(body))
         .action("default", title);
+    if brief {
+        n.timeout(notify_rust::Timeout::Milliseconds(4000));
+    }
+    if sound {
+        n.sound_name("message-new-instant");
+    }
     for (id, label) in actions {
         n.action(id, label);
     }
@@ -57,10 +72,16 @@ fn show_actions(
     title: &str,
     body: &str,
     actions: &[(String, String)],
+    brief: bool,
+    sound: bool,
     answer: impl Fn(&str) + Send + 'static,
 ) -> anyhow::Result<()> {
-    use tauri_winrt_notification::Toast;
-    let mut t = Toast::new(Toast::POWERSHELL_APP_ID).title(title).text1(body);
+    use tauri_winrt_notification::{Duration, Sound, Toast};
+    let mut t = Toast::new(Toast::POWERSHELL_APP_ID)
+        .title(title)
+        .text1(body)
+        .duration(if brief { Duration::Short } else { Duration::Long })
+        .sound(if sound { Some(Sound::Default) } else { None });
     for (id, label) in actions {
         // A biblioteca põe o texto do botão no XML sem escapar.
         let label = label.replace('&', "&amp;").replace('<', "&lt;").replace('\'', "&apos;");
@@ -74,15 +95,19 @@ fn show_actions(
     .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
+/// O corpo aceita marcação; nomes de arquivos não podem ser interpretados.
+#[cfg(target_os = "linux")]
+fn escaped(body: &str) -> String {
+    body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 #[cfg(target_os = "linux")]
 fn show(title: &str, body: &str, sound: bool) -> anyhow::Result<()> {
     let mut n = notify_rust::Notification::new();
-    // O corpo aceita marcação; nomes de arquivos não podem ser interpretados.
-    let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     n.appname(rustclipper_core::APP_NAME)
         .icon(rustclipper_core::APP_ID)
         .summary(title)
-        .body(&body)
+        .body(&escaped(body))
         .timeout(notify_rust::Timeout::Milliseconds(4000));
     if sound {
         n.sound_name("message-new-instant");

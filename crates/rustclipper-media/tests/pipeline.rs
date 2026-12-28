@@ -12,6 +12,7 @@ use rustclipper_media::capture::{Capture, CaptureEvent, CaptureSpec, Input, Sour
 use rustclipper_media::encoders::{self, Encoder};
 use rustclipper_media::export::{Cancel, Cancelled, Job, Mode, Transcode, remux, run};
 use rustclipper_media::mux::MuxWriter;
+use rustclipper_media::preview::{Listener, Live, Picture, Slot, Tap, Want, to_rgba};
 use rustclipper_media::recorder::{Limits, Recorder, RecorderEvent};
 use rustclipper_media::{clock_now, gif, info, replay_save};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,7 @@ fn encoder(id: &str) -> Encoder {
 fn tone(key: &str, hz: u32) -> SourceSpec {
     SourceSpec {
         key: key.into(),
+        channel: key.into(),
         title: key.into(),
         input: AudioInput::Tone(hz),
         volume: 0.5,
@@ -215,11 +217,13 @@ fn replay_and_recording_share_one_encoder() {
 
     let s = cap.stats();
     assert_eq!(s.lost, 0, "{s:?}");
-    let peak = cap.levels.lock().get("system").copied().unwrap();
+    let peak = level(&cap);
     assert!((-10.0..0.0).contains(&peak), "{peak}");
-    cap.set_muted("system", true);
+    cap.meters.set_muted("system", true);
+    sleep(100);
+    level(&cap);
     sleep(400);
-    assert!(cap.levels.lock()["system"] < -60.0);
+    assert!(level(&cap) < -60.0);
 }
 
 #[test]
@@ -529,4 +533,117 @@ fn audio_ahead_of_video_is_not_lost() {
         audio_covers(path, *duration);
         close(info::validate(path).unwrap().duration, *duration as f64 / 1e9, 0.05);
     }
+}
+
+fn level(c: &Capture) -> f32 {
+    c.meters.read().into_iter().find(|m| m.channel == "system").unwrap().peak[0]
+}
+
+fn newer(slot: &Slot, seen: u64) -> Arc<Picture> {
+    slot.newer(seen, Duration::from_secs(4)).expect("a prévia não entregou imagem")
+}
+
+/// A prévia usa os frames da captura, acompanha o tamanho pedido e, mesmo sem
+/// ninguém lendo, não atrasa a codificação.
+#[test]
+fn preview_never_slows_the_capture() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cap, _hub, _rx) = start(dir.path(), &spec(60), ReplayStorage::Ram);
+    let slot = Arc::new(Slot::default());
+    let tap = Tap::attach(&cap.tap, Want { width: 320, height: 320, fps: 30 }, &slot).unwrap();
+    let a = newer(&slot, 0);
+    assert_eq!((a.width, a.height, a.data.len()), (320, 180, 320 * 180 * 3 / 2));
+    let b = newer(&slot, a.seq);
+    assert!(b.seq > a.seq && a.data != b.data, "a bola se move");
+    let mut rgba = vec![];
+    to_rgba(&b, &mut rgba);
+    assert!(rgba.chunks(4).any(|p| p[0] > 200) && rgba.chunks(4).any(|p| p[0] < 30));
+
+    let before = cap.stats();
+    sleep(2000);
+    let after = cap.stats();
+    assert!(after.encoded - before.encoded > 100, "{} em 2 s", after.encoded - before.encoded);
+    assert_eq!(after.lost, 0);
+    assert!(tap.failed().is_none());
+    drop(tap);
+    let last = slot.newer(b.seq, Duration::ZERO).map_or(b.seq, |p| p.seq);
+    sleep(300);
+    let end = slot.newer(last, Duration::from_millis(200)).map_or(last, |p| p.seq);
+    assert!(end <= last + 2, "sem prévia não há trabalho");
+    let n = cap.stats().encoded;
+    sleep(300);
+    assert!(cap.stats().encoded > n, "a captura continua depois da prévia");
+
+    drop(cap);
+    slot.clear();
+    let input = Input::Single(Source::Synthetic { width: 640, height: 480 });
+    let crop = Some(Rect { x: 100, y: 0, width: 200, height: 400 });
+    let live = Live::start(
+        &input,
+        crop,
+        false,
+        Want { width: 640, height: 200, fps: 15 },
+        &slot,
+        &Default::default(),
+    )
+    .unwrap();
+    let p = newer(&slot, 0);
+    assert_eq!((p.width, p.height), (100, 200), "recorte e proporção");
+    assert!(live.failed().is_none());
+}
+
+#[test]
+fn meters_follow_the_real_signal() {
+    rustclipper_media::init().unwrap();
+    let plan = spec(30).audio.unwrap();
+    let l = Listener::start(plan).unwrap();
+    let read = |channel: &str| {
+        l.meters.read();
+        sleep(300);
+        l.meters.read().into_iter().find(|m| m.channel == channel).unwrap()
+    };
+    sleep(400);
+    // O tom sintético tem amplitude 0,8; com ganho 0,5 o pico é 0,4.
+    let m = read("system");
+    assert!((m.peak[0] + 7.96).abs() < 0.3 && (m.rms[1] + 10.97).abs() < 0.5, "{m:?}");
+    assert!(m.connected && !m.muted && !m.clipped);
+    let mix = read("master");
+    assert!(mix.peak[0] > m.peak[0] + 3.0, "a mistura soma as fontes: {mix:?}");
+
+    l.meters.set_muted("system", true);
+    sleep(100);
+    let m = read("system");
+    assert!(m.muted && m.peak[0] < -90.0 && (m.gain - 0.5).abs() < 1e-6, "{m:?}");
+    assert!(read("mic").peak[0] > -9.0, "os outros canais seguem");
+    l.meters.set_muted("system", false);
+    l.meters.set_volume("system", 2.0);
+    sleep(100);
+    assert!(read("system").clipped);
+    l.meters.apply(|c| (if c == "mic" { 0.25 } else { 0.0 }, false));
+    sleep(100);
+    let (s, m) = (read("system"), read("mic"));
+    assert!(s.peak[0] < -90.0 && (m.peak[0] + 13.98).abs() < 0.3, "{s:?} {m:?}");
+    assert!(l.errors().is_empty());
+}
+
+/// Um codificador lento demais perde quadros, mas não acumula atraso: uma
+/// gravação iniciada depois precisa começar logo.
+#[test]
+fn a_slow_encoder_does_not_fall_behind() {
+    let last = Arc::new(std::sync::atomic::AtomicI64::new(0));
+    let seen = last.clone();
+    let (cap, _rx) = Capture::start(
+        &CaptureSpec { audio: None, ..spec(60) },
+        Arc::new(move |ev| {
+            if let StreamEvent::Packet(p) = ev {
+                seen.store(clock_now() - p.pts, std::sync::atomic::Ordering::Relaxed);
+                sleep(50); // 20 quadros por segundo, para 60 pedidos
+            }
+        }),
+    )
+    .unwrap();
+    sleep(8000);
+    let lag = last.load(std::sync::atomic::Ordering::Relaxed);
+    drop(cap);
+    assert!(lag < 3 * SECOND, "atraso de {} ms", lag / 1_000_000);
 }

@@ -5,9 +5,9 @@ Versão 0.2.1, publicada em 28/12/2026.
 **Fase atual:** base completa e testada em ambiente virtual; falta validação em
 hardware real.
 
-**Última tarefa concluída:** publicação da 0.2.1, a primeira com instaladores e assinatura.
+**Última tarefa concluída:** interface nova com mixer de áudio, ainda não lançada.
 
-**Depende do mantenedor:** testar a 0.2.1 em um computador com placa de vídeo.
+**Depende do mantenedor:** testar em um computador com placa de vídeo e publicar a próxima versão.
 
 ## Significado dos estados
 
@@ -37,9 +37,12 @@ hardware real.
 | Atalhos pelo portal e no Windows | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Bandeja e notificações | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Detecção de jogos e perfis | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
-| Assistente, páginas, galeria e player | [CONCLUÍDO E TESTADO] no X11 |
+| Interface nova: navegação, Gravar, galeria, player, editor, assistente | [CONCLUÍDO E TESTADO] no X11 virtual; Plasma, Wayland e Windows pendentes |
+| Mixer: medidores, ganho, silêncio, sincronia com os controles rápidos | [CONCLUÍDO E TESTADO] com PulseAudio e fontes de teste |
+| Mixer com áudio por aplicativo (PipeWire) | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
+| Prévia antes e durante a captura | [CONCLUÍDO E TESTADO] no X11 sem GPU; com texturas da placa e portal, pendente |
 | Exportação rápida, precisa e GIF | [CONCLUÍDO E TESTADO] |
-| Renomear, apagar e selecionar vários na galeria | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
+| Apagar e mover vários na galeria, atalho por teclado | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Início automático | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; o arquivo é criado, reinício não testado |
 | Limite de espaço e limpeza automática | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Instalador e zip do Windows | [CONCLUÍDO E TESTADO] no executor do GitHub: instala, repara, grava 1024x768 a 30 fps com Media Foundation e desinstala, em silêncio e pelas telas. A janela do programa não foi conferida nele |

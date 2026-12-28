@@ -4,9 +4,11 @@
 //! do que evita cópias para o mais compatível. O primeiro que produzir um
 //! pacote de verdade é usado, e o nome do caminho aparece no diagnóstico.
 
-use crate::audio::{AudioPlan, Levels, Sources, peak_from};
+use crate::audio::{AudioPlan, Sources};
 use crate::encoders::{Encoder, Family, configure, parser, raw_format, va_postproc};
 use crate::gstutil::{self, Owned, child, describe_error, even, launch};
+use crate::meter::Meters;
+use crate::preview::TapPoint;
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
@@ -174,6 +176,29 @@ impl Input {
             Self::Combined { width, height, .. } => Some((*width, *height)),
         }
     }
+
+    fn sources(&self) -> Vec<&Source> {
+        match self {
+            Self::Single(s) => vec![s],
+            Self::Combined { items, .. } => items.iter().map(|i| &i.source).collect(),
+        }
+    }
+    pub(crate) fn is_windows(&self) -> bool {
+        self.sources().iter().any(|s| s.is_windows())
+    }
+    /// Uma única fonte do portal; no modo combinado o compositor já entrega
+    /// memória comum.
+    pub(crate) fn is_pipewire(&self) -> bool {
+        matches!(self, Self::Single(s) if s.is_pipewire())
+    }
+
+    /// Propriedades de cada fonte que não cabem na descrição do pipeline.
+    pub(crate) fn apply(&self, p: &gst::Pipeline) -> Result<()> {
+        for (i, s) in self.sources().into_iter().enumerate() {
+            s.apply(&child(p, &format!("src{i}"))?)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -224,6 +249,46 @@ pub struct Stats {
     pub encode_latency_ms: f64,
 }
 
+/// Atraso acumulado antes do codificador.
+///
+/// Quando a máquina não alcança o FPS pedido, o `videorate` repete quadros para
+/// tapar os que faltam, e codificar essas repetições atrasa ainda mais: sem um
+/// limite, uma gravação nova espera quadros que nunca chegam a tempo.
+#[derive(Debug)]
+pub(crate) struct Lag {
+    /// Menor atraso já visto: o normal desta fonte.
+    normal: AtomicI64,
+    busy_until: AtomicI64,
+}
+
+impl Default for Lag {
+    fn default() -> Self {
+        Self { normal: AtomicI64::new(i64::MAX), busy_until: AtomicI64::new(0) }
+    }
+}
+
+impl Lag {
+    /// Acima disto, o quadro é descartado antes de ser convertido.
+    const LIMIT: i64 = 500_000_000;
+    /// Por quanto tempo a prévia continua contida depois de um atraso.
+    const CALM: i64 = 2_000_000_000;
+
+    /// Registra um quadro; `true` quando ele está atrasado demais.
+    fn late(&self, pts: i64, now: i64, frame: i64) -> bool {
+        let lag = now - pts;
+        let extra = lag - self.normal.fetch_min(lag, Relaxed).min(lag);
+        if extra > 2 * frame {
+            self.busy_until.store(now + Self::CALM, Relaxed);
+        }
+        extra > Self::LIMIT
+    }
+
+    /// O codificador está no limite: quem não grava deve ceder.
+    pub fn busy(&self, now: i64) -> bool {
+        now < self.busy_until.load(Relaxed)
+    }
+}
+
 pub type Consumer = Arc<dyn Fn(StreamEvent) + Send + Sync>;
 
 struct Assembler {
@@ -236,7 +301,9 @@ pub struct Capture {
     pipeline: Owned,
     sources: Arc<Mutex<Option<Sources>>>,
     counters: Arc<Counters>,
-    pub levels: Levels,
+    pub meters: Meters,
+    /// De onde a prévia copia os frames.
+    pub tap: TapPoint,
     pub path: String,
     pub backend: String,
     pub width: u32,
@@ -290,13 +357,8 @@ fn paths(spec: &CaptureSpec, src: (u32, u32), out: (u32, u32), crop: Option<Rect
         format!("videorate name=rate skip-to-first=true ! video/x-raw(ANY),framerate={}/1", v.fps)
     };
     let enc = &spec.encoder;
-    let single = match &spec.input {
-        Input::Single(s) => Some(s),
-        Input::Combined { .. } => None,
-    };
-    let windows = single.is_some_and(|s| s.is_windows())
-        || matches!(&spec.input, Input::Combined { items, .. } if items.iter().any(|i| i.source.is_windows()));
-    let pipewire = single.is_some_and(|s| s.is_pipewire());
+    let windows = spec.input.is_windows();
+    let pipewire = spec.input.is_pipewire();
 
     let mut list = Vec::new();
     if windows {
@@ -368,7 +430,7 @@ fn paths(spec: &CaptureSpec, src: (u32, u32), out: (u32, u32), crop: Option<Rect
     list
 }
 
-fn cropper(src: (u32, u32), c: Rect) -> String {
+pub(crate) fn cropper(src: (u32, u32), c: Rect) -> String {
     let (x, y) = (c.x.max(0) as u32, c.y.max(0) as u32);
     format!(
         "videocrop left={x} top={y} right={} bottom={} ! ",
@@ -377,10 +439,10 @@ fn cropper(src: (u32, u32), c: Rect) -> String {
     )
 }
 
-fn describe_input(spec: &CaptureSpec) -> String {
+pub(crate) fn describe_input(input: &Input, cursor: bool, fps: u32) -> String {
     const Q: &str = "queue name=vq leaky=downstream max-size-buffers=4 max-size-bytes=0 max-size-time=0";
-    match &spec.input {
-        Input::Single(s) => format!("{} ! {Q}", s.element("src0", spec.cursor, Some(spec.video.fps))),
+    match input {
+        Input::Single(s) => format!("{} ! {Q}", s.element("src0", cursor, Some(fps))),
         Input::Combined { items, width, height } => {
             let windows = items.iter().any(|i| i.source.is_windows());
             let (name, mem) =
@@ -390,17 +452,14 @@ fn describe_input(spec: &CaptureSpec) -> String {
                 let raw = if it.source.is_pipewire() { " ! video/x-raw" } else { "" };
                 out += &format!(
                     "{}{raw} ! queue leaky=downstream max-size-buffers=3 ! comp.sink_{i} ",
-                    it.source.element(&format!("src{i}"), spec.cursor, Some(spec.video.fps))
+                    it.source.element(&format!("src{i}"), cursor, Some(fps))
                 );
             }
             out += &format!("{name} name=comp background=black ");
             for (i, it) in items.iter().enumerate() {
                 out += &format!("sink_{i}::xpos={} sink_{i}::ypos={} ", it.x, it.y);
             }
-            out + &format!(
-                "! video/x-raw{mem},width={width},height={height},framerate={}/1 ! {Q}",
-                spec.video.fps
-            )
+            out + &format!("! video/x-raw{mem},width={width},height={height},framerate={fps}/1 ! {Q}")
         }
     }
 }
@@ -451,7 +510,7 @@ impl Capture {
     ) -> Result<(Self, Receiver<CaptureEvent>)> {
         let mut desc = format!(
             "{} ! {} ! {} name=enc ! {} ! appsink name=v sync=false",
-            describe_input(spec),
+            describe_input(&spec.input, spec.cursor, spec.video.fps),
             path.chain,
             spec.encoder.id,
             parser(spec.encoder.codec)
@@ -466,23 +525,15 @@ impl Capture {
         let clock = gst::SystemClock::obtain();
         pipeline.use_clock(Some(&clock));
 
-        let backend = match &spec.input {
-            Input::Single(s) => {
-                s.apply(&child(&*pipeline, "src0")?)?;
-                s.backend().to_string()
-            }
-            Input::Combined { items, .. } => {
-                for (i, it) in items.iter().enumerate() {
-                    it.source.apply(&child(&*pipeline, &format!("src{i}"))?)?;
-                }
-                items.first().map(|i| i.source.backend()).unwrap_or_default().to_string()
-            }
-        };
+        spec.input.apply(&pipeline)?;
+        let backend = spec.input.sources().first().map(|s| s.backend()).unwrap_or_default().to_string();
         let enc: gst::Element = child(&*pipeline, "enc")?;
         configure(&enc, &spec.encoder, &spec.video, width, height);
 
         let counters = Arc::new(Counters::default());
         count_frames(&pipeline, &enc, &counters)?;
+        let lag = Arc::new(Lag::default());
+        limit_lag(&pipeline, &lag, 1_000_000_000 / spec.video.fps.max(1) as i64)?;
 
         let titles = plan.map(|a| a.tracks()).unwrap_or_default();
         let assembler = Arc::new(Mutex::new(Assembler {
@@ -532,7 +583,9 @@ impl Capture {
             );
         }
 
-        let mut sources = plan.map(|a| Sources::new(&pipeline, a.clone()));
+        let tap = TapPoint::new(&pipeline, &enc, (width, height), va_postproc(&spec.encoder.id), lag)?;
+        let mut sources = plan.map(|a| Sources::new(&pipeline, a.clone())).transpose()?;
+        let meters = sources.as_ref().map(|s| s.meters.clone()).unwrap_or_default();
         if pipeline.set_state(gst::State::Playing).is_err() {
             bail!("{}", gstutil::bus_error(&pipeline).unwrap_or_else(|| "o pipeline não iniciou".into()));
         }
@@ -544,14 +597,14 @@ impl Capture {
         }
         let (tx, rx) = unbounded();
         let sources = Arc::new(Mutex::new(sources));
-        let levels = Levels::default();
         let stopping = Arc::new(AtomicBool::new(false));
-        let bus_thread = Some(spawn_bus(&pipeline, sources.clone(), levels.clone(), stopping.clone(), tx)?);
+        let bus_thread = Some(spawn_bus(&pipeline, sources.clone(), stopping.clone(), tx)?);
         let me = Self {
             pipeline,
             sources,
             counters,
-            levels,
+            meters,
+            tap,
             path: path.label.into(),
             backend,
             width,
@@ -584,16 +637,6 @@ impl Capture {
         }
     }
 
-    pub fn set_muted(&self, key: &str, muted: bool) {
-        if let Some(s) = self.sources.lock().as_mut() {
-            s.set_muted(key, muted);
-        }
-    }
-    pub fn set_volume(&self, key: &str, volume: f64) {
-        if let Some(s) = self.sources.lock().as_mut() {
-            s.set_volume(key, volume);
-        }
-    }
     /// Acrescenta uma fonte à mixagem sem reiniciar a captura. Devolve `false`
     /// quando a captura começou sem áudio e não há onde ligá-la.
     pub fn add_audio(&self, spec: crate::audio::SourceSpec) -> bool {
@@ -721,11 +764,26 @@ fn count_frames(p: &gst::Pipeline, enc: &gst::Element, c: &Arc<Counters>) -> Res
     })
 }
 
+fn limit_lag(p: &gst::Pipeline, lag: &Arc<Lag>, frame: i64) -> Result<()> {
+    let (lag, pipe) = (lag.clone(), p.downgrade());
+    let pad = child::<gst::Element>(p, "rate")?.static_pad("src").context("pad")?;
+    pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+        let base = pipe.upgrade().and_then(|p| p.base_time());
+        let pts = info.buffer().and_then(|b| b.pts());
+        match (base, pts) {
+            (Some(b), Some(t)) if lag.late((b + t).nseconds() as i64, gstutil::clock_now(), frame) => {
+                gst::PadProbeReturn::Drop
+            }
+            _ => gst::PadProbeReturn::Ok,
+        }
+    });
+    Ok(())
+}
+
 /// Trata mensagens do pipeline sem ocupar as threads de captura.
-fn spawn_bus(
+pub(crate) fn spawn_bus(
     p: &gst::Pipeline,
     sources: Arc<Mutex<Option<Sources>>>,
-    levels: Levels,
     stopping: Arc<AtomicBool>,
     tx: Sender<CaptureEvent>,
 ) -> Result<std::thread::JoinHandle<()>> {
@@ -759,7 +817,6 @@ fn spawn_bus(
                         e.src().and_then(|o| sources.lock().as_mut().and_then(|s| s.detach_failed(o, &text)));
                     match audio {
                         Some(key) => {
-                            levels.lock().remove(&key);
                             let _ = tx.send(CaptureEvent::AudioLost { key, error: text });
                         }
                         None => {
@@ -771,11 +828,6 @@ fn spawn_bus(
                 gst::MessageView::Eos(_) => {
                     let _ = tx.send(CaptureEvent::Failed("a fonte de captura foi encerrada".into()));
                     return;
-                }
-                gst::MessageView::Element(e) => {
-                    if let Some((key, peak)) = peak_from(e) {
-                        levels.lock().insert(key, peak);
-                    }
                 }
                 gst::MessageView::Latency(_) => {
                     if let Some(p) = msg.src().and_then(|_| bus_pipeline(&msg)) {
@@ -797,7 +849,7 @@ fn bus_pipeline(msg: &gst::Message) -> Option<gst::Pipeline> {
 }
 
 /// Dimensões de uma janela, obtidas do primeiro frame.
-fn probe_size(s: &Source) -> Result<(u32, u32)> {
+pub(crate) fn probe_size(s: &Source) -> Result<(u32, u32)> {
     let p = Owned(launch(&format!(
         "{} ! appsink name=o sync=false max-buffers=1",
         s.element("src", false, None)
@@ -814,6 +866,19 @@ fn probe_size(s: &Source) -> Result<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lag_is_measured_from_the_normal_delay() {
+        const MS: i64 = 1_000_000;
+        let l = Lag::default();
+        // Um atraso constante, por maior que seja, é da fonte.
+        assert!(!l.late(0, 900 * MS, 16 * MS) && !l.late(16 * MS, 916 * MS, 16 * MS));
+        assert!(!l.busy(916 * MS));
+        assert!(!l.late(32 * MS, 1032 * MS, 16 * MS), "100 ms a mais ainda serve");
+        assert!(l.busy(1032 * MS) && !l.busy(3100 * MS));
+        assert!(l.late(48 * MS, 1500 * MS, 16 * MS));
+        assert!(!l.late(1600 * MS, 2500 * MS, 16 * MS), "em dia de novo");
+    }
 
     #[test]
     fn sizes_never_upscale_and_keep_aspect() {

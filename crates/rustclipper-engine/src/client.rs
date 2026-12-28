@@ -28,7 +28,11 @@ impl Client {
             // Só consultas podem ser repetidas sem efeito duplicado.
             if !matches!(
                 c,
-                Command::Status { .. } | Command::GetSettings | Command::Preview | Command::UpdateNotes
+                Command::Status { .. }
+                    | Command::GetSettings
+                    | Command::Preview { .. }
+                    | Command::Meters
+                    | Command::UpdateNotes
             ) {
                 bail!("a conexão com o mecanismo de captura foi perdida");
             }

@@ -51,3 +51,34 @@ pub fn release_unused_memory() {
         libc::malloc_trim(0);
     }
 }
+
+/// Abre um arquivo ou pasta com o programa padrão do sistema.
+pub fn open_path(p: &std::path::Path) {
+    let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    launch(std::process::Command::new(program).arg(p));
+}
+
+/// Mostra um arquivo na pasta dele.
+pub fn reveal(p: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // O Explorer só entende as aspas em volta do caminho, não do argumento.
+        let arg = format!("/select,\"{}\"", p.display());
+        launch(std::process::Command::new("explorer").raw_arg(arg));
+    }
+    #[cfg(not(windows))]
+    if let Some(dir) = p.parent() {
+        open_path(dir);
+    }
+}
+
+fn launch(c: &mut std::process::Command) {
+    match c.spawn() {
+        // Recolhe o processo ao terminar, sem deixar zumbis.
+        Ok(mut child) => {
+            let _ = std::thread::Builder::new().name("open".into()).spawn(move || child.wait());
+        }
+        Err(e) => tracing::warn!("abrindo com {:?}: {e}", c.get_program()),
+    }
+}

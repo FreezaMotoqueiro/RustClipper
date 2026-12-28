@@ -7,25 +7,28 @@ use anyhow::Result;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use eframe::egui::{self, *};
 use rustclipper_core::dirs::AppDirs;
-use rustclipper_core::i18n::{self, tr_dyn, tr_with};
+use rustclipper_core::i18n::{self, tr, tr_dyn, tr_with};
+use rustclipper_core::level::Ballistics;
 use rustclipper_core::settings::Settings;
-use rustclipper_engine::protocol::{Command, Interrupted, Status};
+use rustclipper_engine::protocol::{Command, Interrupted, RecordingState, Status};
 use rustclipper_library::{Item, Library};
 use rustclipper_media::audio::Device;
 use rustclipper_media::encoders::Encoder;
 use rustclipper_platform::icon;
 use rustclipper_platform::monitors::Monitor;
 use rustclipper_platform::windows_list::Window;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Page {
     #[default]
-    Home,
-    Capture,
+    Record,
     Replay,
+    Audio,
+    Video,
+    Hotkeys,
     Gallery,
     Player,
     Editor,
@@ -40,9 +43,13 @@ pub enum Page {
 impl Page {
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "home" => Self::Home,
-            "capture" => Self::Capture,
+            // `home` e `capture` são da navegação antiga; bandeja, atalhos e
+            // a linha de comando ainda os usam.
+            "record" | "home" | "capture" => Self::Record,
             "replay" => Self::Replay,
+            "audio" => Self::Audio,
+            "video" => Self::Video,
+            "hotkeys" => Self::Hotkeys,
             "gallery" => Self::Gallery,
             "editor" => Self::Editor,
             "games" => Self::Games,
@@ -54,11 +61,67 @@ impl Page {
             _ => return None,
         })
     }
+
+    /// Aba principal a que a página pertence.
+    pub fn area(self) -> Area {
+        match self {
+            Self::Record | Self::Replay | Self::Audio | Self::Video | Self::Hotkeys => Area::Capture,
+            Self::Games => Area::Games,
+            Self::Gallery | Self::Player | Self::Editor => Area::Gallery,
+            Self::Performance => Area::Performance,
+            Self::Settings | Self::Updates | Self::Diagnostics | Self::About => Area::Settings,
+        }
+    }
+
+    /// Identificador salvo para reabrir na mesma aba. Páginas que dependem de
+    /// um arquivo aberto não são lembradas.
+    fn key(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Record => "record",
+            Self::Replay => "replay",
+            Self::Audio => "audio",
+            Self::Video => "video",
+            Self::Hotkeys => "hotkeys",
+            Self::Games => "games",
+            Self::Gallery | Self::Player | Self::Editor => "gallery",
+            Self::Performance => "performance",
+            Self::Settings | Self::Updates | Self::Diagnostics | Self::About => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Area {
+    Capture,
+    Games,
+    Gallery,
+    Performance,
+    Settings,
+}
+
+/// Categoria aberta nas configurações.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Category {
+    #[default]
+    General,
+    Appearance,
+    Storage,
+    Hotkeys,
+    Devices,
+    Notifications,
+}
+
+/// Níveis de um canal, com a suavização da tela.
+#[derive(Default)]
+pub struct Level {
+    pub sides: [Ballistics; 2],
+    pub connected: bool,
 }
 
 struct Toast {
     text: String,
     error: bool,
+    path: Option<PathBuf>,
     until: Instant,
 }
 
@@ -82,7 +145,15 @@ pub struct Core {
     pub interrupted: Vec<Interrupted>,
     pub preview: Option<TextureHandle>,
     pub preview_at: Option<Instant>,
+    /// Só a prévia, sem os painéis em volta.
+    pub enlarged: bool,
+    record_sent: Option<(RecordingState, Instant)>,
+    pub levels: BTreeMap<String, Level>,
+    levels_at: Instant,
     pub page: Page,
+    pub category: Category,
+    /// Último evento já visto na lista de avisos.
+    pub read_event: u64,
     pub library: Library,
     /// Muda sempre que a galeria precisa ser relida.
     pub library_revision: u64,
@@ -132,7 +203,13 @@ impl Core {
             interrupted: vec![],
             preview: None,
             preview_at: None,
-            page: Page::Home,
+            enlarged: false,
+            record_sent: None,
+            levels: BTreeMap::new(),
+            levels_at: Instant::now(),
+            page: Page::Record,
+            category: Category::default(),
+            read_event: 0,
             library,
             library_revision: 1,
             open: None,
@@ -172,19 +249,33 @@ impl Core {
                 Update::Encoders(v) => self.encoders = v,
                 Update::Interrupted(v) => self.interrupted = v,
                 Update::Notes(t) => self.notes = Some((self.notes_asked.clone(), t)),
-                Update::Preview(img) => {
-                    self.preview_at = Some(Instant::now());
-                    match &mut self.preview {
-                        Some(t) => t.set(img, TextureOptions::LINEAR),
-                        None => self.preview = Some(ctx.load_texture("preview", img, TextureOptions::LINEAR)),
-                    }
-                }
                 Update::Failed { settings, text } => {
                     self.toast(text, true);
                     if settings {
                         self.settings = self.sent.clone();
                         self.backend.send(Command::GetSettings);
                     }
+                }
+            }
+        }
+        if let Some(img) = self.backend.take_preview() {
+            self.preview_at = Some(Instant::now());
+            match &mut self.preview {
+                Some(t) => t.set(img, TextureOptions::LINEAR),
+                None => self.preview = Some(ctx.load_texture("preview", img, TextureOptions::LINEAR)),
+            }
+        } else if self.preview_at.is_some_and(|t| t.elapsed() > Duration::from_secs(4)) {
+            // Libera a memória de vídeo de uma prévia que parou.
+            (self.preview, self.preview_at) = (None, None);
+        }
+        if let Some(new) = self.backend.take_meters() {
+            let elapsed = std::mem::replace(&mut self.levels_at, Instant::now()).elapsed();
+            self.levels.retain(|c, _| new.iter().any(|m| m.channel == *c));
+            for m in new {
+                let l = self.levels.entry(m.channel).or_default();
+                l.connected = m.connected;
+                for (i, b) in l.sides.iter_mut().enumerate() {
+                    b.update(m.peak[i], m.rms[i], m.clipped, elapsed);
                 }
             }
         }
@@ -236,9 +327,7 @@ impl Core {
             self.backend.send(Command::Interrupted);
         }
         if let Some(p) = s.open_page.take() {
-            if let Some(p) = Page::parse(&p) {
-                self.page = p;
-            }
+            self.open_page(&p);
             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
@@ -248,7 +337,7 @@ impl Core {
         // Uma sequência menor indica que o motor reiniciou.
         let seen = if s.events.last().is_some_and(|e| e.seq < seen) { 0 } else { seen };
         for e in s.events.iter().filter(|e| e.seq > seen) {
-            self.toast(e.text.clone(), e.error);
+            self.toasts_push(e.text.clone(), e.error, e.path.clone());
         }
         if self.sampled.elapsed() >= Duration::from_millis(900) {
             self.sampled = Instant::now();
@@ -258,9 +347,6 @@ impl Core {
             if self.history.len() > 120 {
                 self.history.pop_front();
             }
-        }
-        if s.outputs.is_empty() {
-            self.preview = None;
         }
         self.status = s;
     }
@@ -295,6 +381,9 @@ impl Core {
     /// escolhido encerrar tudo junto.
     pub fn close(&mut self) {
         let mut client = rustclipper_engine::Client::new(self.dirs.clone());
+        if let Some(k) = self.page.key() {
+            self.settings.interface.page = k.into();
+        }
         if self.settings != self.sent || self.window != self.settings.interface.window {
             self.settings.interface.window = self.window;
             let _ = client.call(&Command::SetSettings(Box::new(self.settings.clone())));
@@ -314,12 +403,17 @@ impl Core {
     }
 
     pub fn toast(&mut self, text: impl Into<String>, error: bool) {
-        let secs = if error { 9 } else { 5 };
-        self.toasts.push_back(Toast {
-            text: text.into(),
-            error,
-            until: Instant::now() + Duration::from_secs(secs),
-        });
+        self.toasts_push(text.into(), error, None);
+    }
+
+    fn toasts_push(&mut self, text: String, error: bool, path: Option<PathBuf>) {
+        // Um aviso com ações precisa de tempo para ser alcançado com o mouse.
+        let secs = match (error, &path) {
+            (true, _) => 9,
+            (_, Some(_)) => 5,
+            _ => 3,
+        };
+        self.toasts.push_back(Toast { text, error, path, until: Instant::now() + Duration::from_secs(secs) });
         while self.toasts.len() > 4 {
             self.toasts.pop_front();
         }
@@ -347,29 +441,55 @@ impl Core {
         let Some(next) = self.toasts.iter().map(|t| t.until).min() else { return };
         ctx.request_repaint_after(next - now);
         let mut dismissed = None;
-        Area::new(Id::unique("toasts"))
+        let mut chosen = None;
+        egui::Area::new(Id::unique("toasts"))
             .anchor(Align2::RIGHT_BOTTOM, vec2(-20.0, -20.0))
             .order(Order::Tooltip)
             .show(ctx, |ui| {
                 for (i, t) in self.toasts.iter().enumerate() {
-                    let color = if t.error { theme::RECORDING } else { theme::SUCCESS };
+                    let color = if t.error { theme::ERROR } else { theme::SUCCESS };
+                    let mark = if t.error { theme::Icon::Warning } else { theme::Icon::Check };
                     let r = egui::Frame::new()
-                        .fill(theme::HOVER)
-                        .stroke(Stroke::new(1.0, color.gamma_multiply(0.6)))
-                        .corner_radius(8.0)
+                        .fill(theme::PANEL)
+                        .stroke(Stroke::new(1.0, theme::BORDER_HOVER))
+                        .corner_radius(theme::radius::DIALOG)
                         .inner_margin(12.0)
                         .show(ui, |ui| {
                             ui.set_max_width(360.0);
                             ui.horizontal_top(|ui| {
-                                theme::dot(ui, color);
-                                ui.add(Label::new(&t.text).wrap().selectable(false));
+                                theme::glyph(ui, mark, 16.0, color);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    let (title, body) = t.text.split_once('\n').unwrap_or(("", &t.text));
+                                    if !title.is_empty() {
+                                        let title = theme::bold(title, theme::size::BODY);
+                                        ui.add(Label::new(title).selectable(false));
+                                    }
+                                    ui.add(Label::new(body).wrap().selectable(false));
+                                });
                             });
+                            if let Some(p) = &t.path {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(20.0);
+                                    let open = if is_image(p) { "notify.image" } else { "notify.open" };
+                                    if theme::link(ui, tr(open), false).clicked() {
+                                        chosen = Some((i, true, p.clone()));
+                                    }
+                                    if theme::link(ui, tr("notify.folder"), false).clicked() {
+                                        chosen = Some((i, false, p.clone()));
+                                    }
+                                });
+                            }
                         });
-                    if r.response.interact(Sense::click()).clicked() {
+                    if t.path.is_none() && r.response.interact(Sense::click()).clicked() {
                         dismissed = Some(i);
                     }
                 }
             });
+        if let Some((i, open, p)) = chosen {
+            dismissed = Some(i);
+            if open { self.open_media(&p) } else { self.reveal(&p) }
+        }
         if let Some(i) = dismissed {
             self.toasts.remove(i);
         }
@@ -438,22 +558,108 @@ impl Core {
     }
 
     pub fn reveal(&mut self, path: &std::path::Path) {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            let arg = format!("/select,\"{}\"", path.display());
-            if std::process::Command::new("explorer").raw_arg(arg).spawn().is_ok() {
-                return;
+        rustclipper_platform::reveal(path);
+    }
+
+    /// Página pedida de fora da janela: um identificador ou `media:caminho`.
+    pub fn open_page(&mut self, id: &str) {
+        match id.strip_prefix("media:") {
+            Some(p) => self.open_media(std::path::Path::new(p)),
+            None => {
+                if let Some(p) = Page::parse(id) {
+                    self.page = p;
+                }
             }
         }
-        if let Some(d) = path.parent() {
-            self.open_path(d);
+    }
+
+    /// Abre no player um arquivo da biblioteca, ou no programa padrão se ele
+    /// ainda não estiver nela.
+    pub fn open_media(&mut self, path: &std::path::Path) {
+        match self.library.by_path(path) {
+            Ok(Some(item)) => {
+                self.open = Some(item);
+                self.page = Page::Player;
+            }
+            _ => self.open_path(path),
         }
     }
+
+    /// Comando de gravação. Enquanto o motor não confirma a mudança, outro
+    /// clique não envia nada.
+    pub fn record(&mut self, c: Command) {
+        if !self.record_pending() {
+            self.record_sent = Some((self.status.recording, Instant::now()));
+            self.backend.send(c);
+        }
+    }
+
+    pub fn record_pending(&self) -> bool {
+        self.record_sent.is_some_and(|(was, at)| {
+            was == self.status.recording && at.elapsed() < Duration::from_millis(1500)
+        })
+    }
+
+    // ---- mixer: controles rápidos e canais usam as mesmas funções ----------
+
+    fn playing(status: &Status) -> Option<(&str, Option<u32>)> {
+        status.game.as_ref().map(|g| (g.name.as_str(), g.steam_app_id))
+    }
+
+    /// Ganho em vigor e o perfil de jogo de onde ele vem, se for o caso.
+    pub fn gain(&self, channel: &str) -> (f64, Option<String>) {
+        let (v, p) = self.settings.gain(channel, Self::playing(&self.status));
+        (v, p.map(String::from))
+    }
+
+    pub fn is_muted(&self, channel: &str) -> bool {
+        self.settings.audio.mix(channel).1
+    }
+
+    /// Com `live`, só aplica: o disco espera o fim do movimento.
+    pub fn set_gain(&mut self, channel: &str, volume: f64, live: bool) {
+        let game = Self::playing(&self.status);
+        self.settings.set_gain(channel, volume, game);
+        self.sent.set_gain(channel, volume, game);
+        self.backend.send(Command::SetVolume { key: channel.into(), volume, live });
+    }
+
+    pub fn set_muted(&mut self, channel: &str, muted: bool) {
+        self.settings.set_muted(channel, muted);
+        self.sent.set_muted(channel, muted);
+        self.backend.send(Command::SetMuted { key: channel.into(), muted });
+    }
+
+    /// Nome de um canal: o que o usuário deu ou o padrão.
+    pub fn channel_name(&self, channel: &str) -> String {
+        if let Some(n) = self.settings.audio.names.get(channel) {
+            return n.clone();
+        }
+        match channel {
+            "system" => tr("mixer.system").into(),
+            "mic" => tr("audio.mic").into(),
+            "master" => tr("mixer.master").into(),
+            other => other.trim_start_matches("app:").trim_end_matches(".exe").into(),
+        }
+    }
+}
+
+pub fn is_image(p: &std::path::Path) -> bool {
+    let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif")
 }
 
 /// Nome traduzido de um valor de enumeração (`quality.balanced`).
 pub fn name(group: &str, v: &impl serde::Serialize) -> String {
     let key = serde_json::to_value(v).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
     tr_dyn(&format!("{group}.{key}"))
+}
+
+/// Número com o separador decimal do idioma.
+pub fn decimal(v: f64, places: usize) -> String {
+    // Um valor que arredonda para zero não leva sinal.
+    let text = format!("{v:.places$}");
+    let zero = text.trim_start_matches('-').chars().all(|c| c == '0' || c == '.');
+    let text = if zero { text.trim_start_matches('-').to_string() } else { text };
+    text.replace('.', tr("format.decimal"))
 }

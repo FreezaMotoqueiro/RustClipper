@@ -42,23 +42,27 @@ pub enum Sort {
     Newest,
     Oldest,
     Name,
+    NameDesc,
     Longest,
     Shortest,
     Largest,
     Smallest,
     Game,
+    GameDesc,
 }
 
 impl Sort {
-    pub const ALL: [(Self, &'static str); 8] = [
+    pub const ALL: [(Self, &'static str); 10] = [
         (Self::Newest, "newest"),
         (Self::Oldest, "oldest"),
         (Self::Name, "name"),
+        (Self::NameDesc, "name_desc"),
         (Self::Longest, "longest"),
         (Self::Shortest, "shortest"),
         (Self::Largest, "largest"),
         (Self::Smallest, "smallest"),
         (Self::Game, "game"),
+        (Self::GameDesc, "game_desc"),
     ];
     pub fn key(self) -> &'static str {
         Self::ALL.iter().find(|(s, _)| *s == self).map_or("newest", |(_, k)| k)
@@ -66,16 +70,27 @@ impl Sort {
     pub fn parse(key: &str) -> Self {
         Self::ALL.iter().find(|(_, k)| *k == key).map_or(Self::Newest, |(s, _)| *s)
     }
+    /// Campos ordenáveis, cada um com a ordem crescente e a decrescente.
+    pub const FIELDS: [(&'static str, Self, Self); 5] = [
+        ("date", Self::Oldest, Self::Newest),
+        ("name", Self::Name, Self::NameDesc),
+        ("game", Self::Game, Self::GameDesc),
+        ("duration", Self::Shortest, Self::Longest),
+        ("size", Self::Smallest, Self::Largest),
+    ];
+
     fn sql(self) -> &'static str {
         match self {
             Self::Newest => "created DESC, id DESC",
             Self::Oldest => "created, id",
             Self::Name => "name COLLATE NOCASE, id",
+            Self::NameDesc => "name COLLATE NOCASE DESC, id DESC",
             Self::Longest => "duration DESC, id",
             Self::Shortest => "duration, id",
             Self::Largest => "size DESC, id",
             Self::Smallest => "size, id",
             Self::Game => "game COLLATE NOCASE, created DESC, id",
+            Self::GameDesc => "game COLLATE NOCASE DESC, created DESC, id",
         }
     }
 }
@@ -86,6 +101,8 @@ pub struct Query {
     pub text: String,
     pub kind: Option<MediaKind>,
     pub game: Option<String>,
+    /// Só vídeos: gravações, replays e editados.
+    pub videos: bool,
     pub favorites: bool,
     pub min_duration: i64,
     pub since: i64,
@@ -242,6 +259,9 @@ impl Library {
             args.push(k.as_str().to_string().into());
             sql += &format!(" AND kind = ?{}", args.len());
         }
+        if q.videos {
+            sql += " AND kind IN ('recording','replay','edited')";
+        }
         if let Some(g) = &q.game {
             args.push(g.clone().into());
             sql += &format!(" AND game = ?{}", args.len());
@@ -284,6 +304,11 @@ impl Library {
 
     fn need(&self, id: i64) -> Result<Item> {
         self.get(id)?.context("o arquivo não está mais na biblioteca")
+    }
+
+    pub fn by_path(&self, path: &Path) -> Result<Option<Item>> {
+        let p = path.to_string_lossy();
+        Ok(self.db.query_row("SELECT * FROM media WHERE path=?1", [p], row).optional()?)
     }
 
     pub fn games(&self) -> Result<Vec<(String, usize)>> {
@@ -522,6 +547,17 @@ mod tests {
         assert_eq!(find(t("100%")), [a]);
         assert_eq!(find(t("1920x1080 outro")), [b]);
         assert_eq!(find(Query { sort: Sort::Largest, ..Default::default() }), [b, a]);
+        // As duas direções de cada campo são exatamente inversas.
+        for (field, up, down) in Sort::FIELDS {
+            let mut v = find(Query { sort: up, ..Default::default() });
+            v.reverse();
+            assert_eq!(v, find(Query { sort: down, ..Default::default() }), "{field}");
+        }
+        let shot = file(&root, "Outro", MediaKind::Screenshot, "tela.png", 1);
+        let shot = l.add(&shot, MediaKind::Screenshot, "Outro", &info(0)).unwrap();
+        assert!(!find(Query { videos: true, ..Default::default() }).contains(&shot));
+        assert_eq!(l.by_path(&root.join("Outro/Screenshots/tela.png")).unwrap().unwrap().id, shot);
+        l.forget(shot).unwrap();
         assert_eq!(find(Query { min_duration: 60_000_000_000, ..Default::default() }), [b]);
         l.set_favorite(a, true).unwrap();
         assert_eq!(find(Query { favorites: true, ..Default::default() }), [a]);

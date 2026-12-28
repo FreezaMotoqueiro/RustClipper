@@ -1,72 +1,94 @@
-pub mod capture;
+mod audio;
 mod diagnostics;
 mod editor;
 mod export;
 mod gallery;
 mod games;
-mod home;
+mod hotkeys;
 mod performance;
 mod player;
+mod record;
 mod replay;
 mod settings;
+pub mod source;
 mod updates;
+mod video;
 pub mod wizard;
 
-use crate::core::{Core, Page};
+use crate::components::media::Media;
+use crate::core::{Area, Core, Page};
 use eframe::egui::*;
 
 #[derive(Default)]
 pub struct Pages {
     pub wizard: wizard::Wizard,
+    media: Media,
     gallery: gallery::Gallery,
     player: player::Viewer,
     editor: editor::Editor,
     games: games::Games,
     updates: updates::Updates,
-    shown: Page,
+    shown: Option<Page>,
 }
 
 impl Pages {
     pub fn show(&mut self, ui: &mut Ui, core: &mut Core) {
-        if self.shown != core.page {
+        if self.shown.is_none() {
+            // Uma vez por abertura, para os clipes recentes já nascerem certos.
+            self.gallery.reindex(core, false);
+        }
+        if self.shown != Some(core.page) {
             // Sair do player libera o decodificador.
-            if self.shown == Page::Player {
+            if self.shown == Some(Page::Player) {
                 self.player.close();
             }
-            if matches!(core.page, Page::Capture | Page::Settings) {
+            // Na abertura, a lista chega assim que o motor responde.
+            let first = self.shown.is_none();
+            if !first && matches!(core.page, Page::Record | Page::Audio | Page::Settings) {
                 core.backend.refresh_sources();
             }
-            self.shown = core.page;
+            self.shown = Some(core.page);
+        }
+        if core.page != Page::Editor {
+            self.editor.pause();
         }
         // Estas páginas controlam a própria altura.
         match core.page {
-            Page::Gallery => return self.gallery.show(ui, core),
-            Page::Player => return self.player.show(ui, core),
-            Page::Editor => return self.editor.show(ui, core),
-            _ => {}
+            Page::Record => record::show(ui, core, &mut self.media),
+            Page::Gallery => self.gallery.show(ui, core, &mut self.media),
+            Page::Player => self.player.show(ui, core),
+            Page::Editor => self.editor.show(ui, core),
+            page if page.area() == Area::Settings => {
+                settings::categories(ui, core);
+                self.scrolled(ui, core);
+            }
+            _ => self.scrolled(ui, core),
         }
-        self.editor.pause();
-        ScrollArea::vertical().id_salt(core.page as u8).auto_shrink(false).show(ui, |ui| {
+        self.media.dialogs(ui, core);
+    }
+
+    fn scrolled(&mut self, ui: &mut Ui, core: &mut Core) {
+        let id = (core.page as u8, core.category as u8);
+        ScrollArea::vertical().id_salt(id).auto_shrink(false).show(ui, |ui| {
             // Reserva a faixa da barra de rolagem.
-            Frame::new().inner_margin(Margin { right: 12, bottom: 12, ..Default::default() }).show(
-                ui,
-                |ui| {
-                    ui.set_max_width(ui.available_width().min(1180.0));
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    match core.page {
-                        Page::Home => home::show(ui, core),
-                        Page::Capture => capture::show(ui, core),
-                        Page::Replay => replay::show(ui, core),
-                        Page::Games => self.games.show(ui, core),
-                        Page::Performance => performance::show(ui, core),
-                        Page::Settings => settings::show(ui, core),
-                        Page::Updates => self.updates.show(ui, core),
-                        Page::Diagnostics => diagnostics::show(ui, core),
-                        Page::About => diagnostics::about(ui, core),
-                        Page::Gallery | Page::Player | Page::Editor => {}
-                    }
-                },
-            );
+            let margin = Margin { right: 12, bottom: 12, ..Default::default() };
+            Frame::new().inner_margin(margin).show(ui, |ui| {
+                ui.set_max_width(ui.available_width().min(1180.0));
+                ui.spacing_mut().item_spacing.y = 10.0;
+                match core.page {
+                    Page::Replay => replay::show(ui, core),
+                    Page::Audio => audio::show(ui, core),
+                    Page::Video => video::show(ui, core),
+                    Page::Hotkeys => hotkeys::show(ui, core),
+                    Page::Games => self.games.show(ui, core),
+                    Page::Performance => performance::show(ui, core),
+                    Page::Settings => settings::show(ui, core),
+                    Page::Updates => self.updates.show(ui, core),
+                    Page::Diagnostics => diagnostics::show(ui, core),
+                    Page::About => diagnostics::about(ui, core),
+                    Page::Record | Page::Gallery | Page::Player | Page::Editor => {}
+                }
+            });
         });
     }
 }

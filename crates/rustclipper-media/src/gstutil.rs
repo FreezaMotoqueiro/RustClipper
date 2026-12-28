@@ -68,7 +68,7 @@ pub fn first_available<'a>(names: &[&'a str]) -> Option<&'a str> {
 /// Componentes sem os quais o aplicativo não grava nesta plataforma.
 pub fn missing_components() -> Vec<String> {
     let mut need = vec!["videorate", "videoconvertscale", "h264parse", "matroskamux", "mp4mux"];
-    need.extend(["audiomixer", "audioresample", "level", "playbin", "parsebin"]);
+    need.extend(["audiomixer", "audioresample", "playbin", "parsebin"]);
     if cfg!(windows) {
         need.extend(["d3d11screencapturesrc", "d3d11convert", "wasapi2src"]);
     } else {
