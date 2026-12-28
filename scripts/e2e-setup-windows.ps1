@@ -37,13 +37,6 @@ function Shot([string]$Name) {
     $g = [System.Drawing.Graphics]::FromImage($image)
     $g.CopyFromScreen(0, 0, 0, 0, $image.Size)
     $image.Save((Join-Path $Screens ('{0:d2}-{1}.png' -f $script:count, $Name)))
-    # TEMPORÁRIO
-    $r = (Window).Current.BoundingRectangle
-    if ($r.Width -gt 0) {
-        $crop = $image.Clone((New-Object System.Drawing.Rectangle ([int]$r.X), ([int]$r.Y), ([int]$r.Width), ([int]$r.Height)), $image.PixelFormat)
-        $m = New-Object IO.MemoryStream; $crop.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-        Write-Host "IMG $Name $([Convert]::ToBase64String($m.ToArray()))"
-    }
     $g.Dispose(); $image.Dispose()
 }
 # Janela de instalador aberta agora: o desinstalador é outro processo.

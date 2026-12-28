@@ -117,16 +117,26 @@ tag de verdade.
 ## Integração contínua
 
 O resultado atual fica em
-<https://github.com/FreezaMotoqueiro/RustClipper/actions/workflows/ci.yml>. A tabela
-abaixo é da 0.1.0.
+<https://github.com/FreezaMotoqueiro/RustClipper/actions/workflows/ci.yml>. Na
+[execução 52223408649](https://github.com/FreezaMotoqueiro/RustClipper/actions/runs/52223408649), em
+28/12/2026, as 11 tarefas passaram:
 
-Execução do commit `93aa4d8`:
+| Tarefa | O que faz |
+|---|---|
+| Conferências | formatação, scripts, workflows, licenças, chaves privadas no repositório, publicação simulada |
+| Instalador e assinaturas opcionais | `scripts/test-signing.sh` |
+| Linux (testes) | clippy, todos os testes, `e2e.sh`, `e2e-sources.sh` |
+| Linux (pacotes) | gera `.deb`, `.rpm`, `.tar.gz` e AppImage; `e2e.sh` e `e2e-menu.sh` com o AppImage |
+| Arch Linux | gera, instala, atualiza e remove o pacote |
+| Windows (instalador e portátil) | gera os dois |
+| Versões de teste, Instalar atualizar e remover (três) | pacotes no Ubuntu, Debian e Fedora |
+| Windows (instalar, gravar e atualizar) | veja abaixo |
 
-| Tarefa | O que faz | Resultado |
-|---|---|---|
-| Ubuntu 24.04 | formatação, clippy, todos os testes, `e2e.sh`, `e2e-sources.sh`, gera os pacotes e instala o `.deb` | passou |
-| Arch Linux | `makepkg`, instala o pacote e abre a linha de comando | passou |
-| Windows | instala em silêncio, testa codificadores, grava 5 s da tela com Direct3D 11 e Media Foundation, encerra e desinstala | passou |
+No Windows, em silêncio: instala, confere a lista de programas e o atalho, testa codificadores, grava a
+tela, instala por cima mantendo as escolhas e desinstala deixando um arquivo do usuário e as
+configurações. Pelas telas, com cliques: boas-vindas, opções, progresso e conclusão; abre de novo,
+escolhe desinstalar e remove. As imagens das telas, em inglês, foram vistas uma a uma. As telas em
+português, a pergunta durante uma gravação e escalas de tela maiores não foram vistas no Windows.
 
 O vídeo do Windows foi conferido pelo próprio programa ao salvar (o arquivo é
 reaberto e validado) e pelo tamanho, não por outro decodificador. Esse Windows não
