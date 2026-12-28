@@ -2,6 +2,8 @@
 
 ## Não lançado
 
+## 0.3.0-beta.1 (2026-12-28)
+
 ### Novidades
 
 - Interface refeita: navegação no topo, tema preto e vermelho em todas as páginas e uma

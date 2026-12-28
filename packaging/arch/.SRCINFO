@@ -1,6 +1,6 @@
 pkgbase = rustclipper
 	pkgdesc = Screen recorder with instant replay
-	pkgver = 0.2.1
+	pkgver = 0.3.0beta.1
 	pkgrel = 1
 	url = https://github.com/FreezaMotoqueiro/RustClipper
 	arch = x86_64
