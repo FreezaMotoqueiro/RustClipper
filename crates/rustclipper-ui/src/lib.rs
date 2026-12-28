@@ -10,6 +10,8 @@ mod nav;
 mod pages;
 mod theme;
 mod thumbs;
+#[cfg(test)]
+mod ui_tests;
 
 use crate::core::{Core, Page};
 use anyhow::{Result, anyhow};
@@ -72,6 +74,17 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.core.close();
+    }
+}
+
+impl App {
+    /// Um quadro inteiro da janela.
+    fn draw(&mut self, ui: &mut Ui) {
         let core = &mut self.core;
         theme::set_motion(ui.ctx(), core.settings.interface.reduce_motion);
         core.enlarged &= core.page == Page::Record;
@@ -111,10 +124,6 @@ impl eframe::App for App {
         if let Some(r) = ui.ctx().input(|i| i.viewport().inner_rect) {
             core.window = Some((r.width(), r.height()));
         }
-    }
-
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
-        self.core.close();
     }
 }
 

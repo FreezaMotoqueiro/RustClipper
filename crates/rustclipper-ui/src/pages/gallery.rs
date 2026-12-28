@@ -1,6 +1,7 @@
 use super::player::Content;
 use super::{date, paint_fit};
-use crate::components::clips::{tile, tile_height};
+use crate::components::clips::{place, tile, tile_height};
+use crate::components::keys::{pressed, shift_delete};
 use crate::components::media::{Act, Media};
 use crate::core::Core;
 use crate::theme::{self, Icon, size};
@@ -42,8 +43,9 @@ pub struct Gallery {
     items: Vec<Item>,
     games: Vec<(String, usize)>,
     selected: HashSet<i64>,
-    /// Último item clicado, base da seleção com Shift.
-    anchor: Option<usize>,
+    /// Último item clicado, base da seleção com Shift. É o identificador, não
+    /// a posição, que muda com a ordem e os filtros.
+    anchor: Option<i64>,
     restored: bool,
     /// Item aberto na espiada rápida, sem sair da galeria.
     peek: Option<(Item, Content)>,
@@ -61,6 +63,7 @@ impl Gallery {
             let size: u64 = self.items.iter().map(|i| i.size).sum();
             let n = self.items.len().to_string();
             ui.label(theme::muted(tr_with("gallery.count", &[("n", &n), ("size", &human_bytes(size))])));
+            finalizing(ui, core);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::icon_button(ui, Icon::Folder, tr("home.folder"), 36.0).clicked() {
                     let root = core.library_root();
@@ -164,7 +167,7 @@ impl Gallery {
         }
         self.games = core.library.games().unwrap_or_default();
         self.selected.retain(|id| self.items.iter().any(|i| i.id == *id));
-        self.anchor = None;
+        self.anchor = self.anchor.filter(|a| self.items.iter().any(|i| i.id == *a));
         self.loaded = Some(key);
     }
 
@@ -239,22 +242,35 @@ impl Gallery {
         {
             return;
         }
-        let hit = |m, k| ui.input_mut(|i| i.consume_key(m, k));
-        if hit(Modifiers::COMMAND, Key::A) {
+        let shift = Modifiers::COMMAND | Modifiers::SHIFT;
+        if pressed(ui, Modifiers::NONE, Key::F5) {
+            self.reindex(core, true);
+        }
+        if pressed(ui, Modifiers::COMMAND, Key::A) {
+            // Só o que a busca e os filtros mostram.
             self.selected = self.items.iter().map(|i| i.id).collect();
         }
-        if hit(Modifiers::NONE, Key::Escape) {
+        if pressed(ui, Modifiers::NONE, Key::Escape) {
             self.selected.clear();
         }
         let mut acts = vec![];
-        if hit(Modifiers::NONE, Key::Delete) {
-            acts.push(Act::Delete);
+        if shift_delete(ui) {
+            acts.push(Act::Erase);
+        } else if pressed(ui, Modifiers::NONE, Key::Delete) {
+            acts.push(Act::Trash);
         }
-        if hit(Modifiers::NONE, Key::F2) {
+        let one = self.selected.len() == 1;
+        if pressed(ui, Modifiers::NONE, Key::F2) && one {
             acts.push(Act::Rename);
         }
-        if hit(Modifiers::NONE, Key::Enter) {
+        if pressed(ui, Modifiers::NONE, Key::Enter) && one {
             acts.push(Act::Open);
+        }
+        if pressed(ui, Modifiers::COMMAND, Key::E) && one {
+            acts.push(Act::Edit);
+        }
+        if pressed(ui, shift, Key::C) {
+            acts.push(Act::CopyPath);
         }
         if ui.input(|i| i.events.contains(&Event::Copy)) {
             acts.push(Act::CopyFiles);
@@ -263,7 +279,7 @@ impl Gallery {
             for a in acts {
                 media.act(core, a, self.chosen());
             }
-            if hit(Modifiers::NONE, Key::Space)
+            if pressed(ui, Modifiers::NONE, Key::Space)
                 && let Some(i) = self.chosen().into_iter().next()
             {
                 let content = Content::open(ui.ctx(), &i);
@@ -279,9 +295,25 @@ impl Gallery {
             .inner_margin(Margin::symmetric(12, 6))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    let n = self.selected.len();
-                    ui.label(theme::bold(tr_with("gallery.selected", &[("n", &n.to_string())]), 13.0));
+                    let chosen = || self.items.iter().filter(|i| self.selected.contains(&i.id));
+                    let size: u64 = chosen().map(|i| i.size).sum();
+                    let locked = chosen().filter(|i| i.protected).count();
+                    let video = self.selected.len() == 1 && chosen().all(Item::is_video);
+                    let n = self.selected.len().to_string();
+                    let args = [("n", &*n), ("size", &*human_bytes(size))];
+                    let key =
+                        if self.selected.len() == 1 { "gallery.selection_one" } else { "gallery.selection" };
+                    ui.label(theme::bold(tr_with(key, &args), 13.0));
+                    if locked > 0 {
+                        theme::glyph(ui, Icon::Lock, 13.0, theme::WARNING).on_hover_text(tr_with(
+                            "gallery.selection_locked",
+                            &[("n", &locked.to_string())],
+                        ));
+                    }
                     let mut act = None;
+                    if video && ui.button(tr("media.edit")).clicked() {
+                        act = Some(Act::Edit);
+                    }
                     for (text, a) in [
                         (tr("media.favorite"), Act::Favorite),
                         (tr("media.protect"), Act::Protect),
@@ -342,8 +374,7 @@ impl Gallery {
             |ui, range| {
                 for i in range {
                     let item = self.items[i].clone();
-                    let (rect, r) =
-                        ui.allocate_exact_size(vec2(ui.available_width() - 14.0, H), Sense::click());
+                    let (rect, r) = place(ui, &item, vec2(ui.available_width() - 14.0, H));
                     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, item.file_name()));
                     let on = self.selected.contains(&item.id);
                     if on || r.hovered() || r.has_focus() {
@@ -397,7 +428,7 @@ impl Gallery {
             media.act(core, Act::Open, self.chosen());
         } else if r.clicked() {
             if m.shift {
-                let a = self.anchor.unwrap_or(i);
+                let a = self.anchor.and_then(|a| self.items.iter().position(|i| i.id == a)).unwrap_or(i);
                 if !m.command {
                     self.selected.clear();
                 }
@@ -406,23 +437,38 @@ impl Gallery {
                 if !self.selected.remove(&id) {
                     self.selected.insert(id);
                 }
-                self.anchor = Some(i);
+                self.anchor = Some(id);
             } else if self.selected == HashSet::from([id]) {
                 media.act(core, Act::Open, self.chosen());
             } else {
                 self.selected = HashSet::from([id]);
-                self.anchor = Some(i);
+                self.anchor = Some(id);
             }
         }
         if r.secondary_clicked() && !self.selected.contains(&id) {
             self.selected = HashSet::from([id]);
-            self.anchor = Some(i);
+            self.anchor = Some(id);
         }
         let one = self.selected.len() <= 1;
         let act = Media::context(r, &self.items[i], one);
         if let Some(a) = act {
             media.act(core, a, self.chosen());
         }
+    }
+
+    #[cfg(test)]
+    pub fn is_selected(&self, id: i64) -> bool {
+        self.selected.contains(&id)
+    }
+    #[cfg(test)]
+    pub fn filter(&mut self, text: &str) {
+        self.query.text = text.into();
+    }
+
+    /// Solta arquivos prestes a ser excluídos.
+    pub fn release(&mut self, items: &[Item]) {
+        self.peek = None;
+        self.selected.retain(|s| !items.iter().any(|i| i.id == *s));
     }
 
     fn chosen(&self) -> Vec<Item> {
@@ -452,6 +498,15 @@ impl Gallery {
         if close || m.should_close() {
             self.peek = None;
         }
+    }
+}
+
+/// Uma gravação ou um replay ainda não terminou de ser escrito. Ele entra na
+/// lista sozinho quando o motor avisa que o arquivo foi fechado e validado.
+pub fn finalizing(ui: &mut Ui, core: &Core) {
+    if core.finalizing() {
+        ui.add(Spinner::new().size(14.0));
+        ui.label(theme::muted(tr("media.finalizing")));
     }
 }
 

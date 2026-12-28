@@ -29,16 +29,19 @@ impl Video {
     pub fn open(ctx: &Context, item: &Item) -> Result<Self> {
         let c = ctx.clone();
         let notify = Arc::new(move || c.request_repaint());
-        // Acima do tamanho da tela só haveria cópia desperdiçada.
+        Ok(Self::ready(Player::open(&item.path, Self::max_size(ctx), item.fps, notify)?))
+    }
+
+    /// Com um reprodutor já preparado em outra thread.
+    pub fn ready(player: Player) -> Self {
+        Self { player, texture: None, volume: 1.0, muted: false }
+    }
+
+    /// Maior tamanho útil de um frame: acima da tela seria cópia desperdiçada.
+    pub fn max_size(ctx: &Context) -> (u32, u32) {
         let monitor = ctx.input(|i| i.viewport().monitor_size).unwrap_or(vec2(1920.0, 1080.0));
         let k = ctx.pixels_per_point();
-        let max = ((monitor.x * k) as u32, (monitor.y * k) as u32);
-        Ok(Self {
-            player: Player::open(&item.path, max, item.fps, notify)?,
-            texture: None,
-            volume: 1.0,
-            muted: false,
-        })
+        ((monitor.x * k) as u32, (monitor.y * k) as u32)
     }
 
     /// Processa eventos e atualiza a textura.
@@ -197,7 +200,7 @@ impl Viewer {
             core.page = Page::Gallery;
             return;
         };
-        if self.open.as_ref().is_none_or(|(i, _)| i.id != item.id) {
+        if self.open.as_ref().is_none_or(|(i, _)| (i.id, &i.path) != (item.id, &item.path)) {
             self.open = Some((item.clone(), Content::open(ui.ctx(), &item)));
         }
         let Some((_, content)) = &mut self.open else { return };
@@ -278,7 +281,7 @@ fn top(ui: &mut Ui, core: &mut Core, item: &Item) {
                 core.open_path(&item.path);
             }
             if item.is_video() && theme::primary(ui, tr("media.edit")).clicked() {
-                core.page = Page::Editor;
+                core.open_editor(item.clone());
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.add(Label::new(theme::bold(item.file_name(), theme::size::BODY)).truncate());

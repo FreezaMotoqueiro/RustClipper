@@ -129,6 +129,23 @@ impl Backend {
         Self { dirs, ctx, queue, updates: tx, rx, preview, meters, relaxed, jobs }
     }
 
+    /// Sem threads nem processo de captura.
+    #[cfg(test)]
+    pub fn offline(dirs: AppDirs, ctx: Context) -> Self {
+        let (updates, rx) = unbounded();
+        Self {
+            dirs,
+            ctx,
+            queue: unbounded().0,
+            updates,
+            rx,
+            preview: Watch::new(),
+            meters: Watch::new(),
+            relaxed: Arc::default(),
+            jobs: Arc::default(),
+        }
+    }
+
     pub fn job(&self) -> Working {
         self.jobs.fetch_add(1, Relaxed);
         Working(self.jobs.clone())

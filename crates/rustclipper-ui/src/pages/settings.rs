@@ -4,6 +4,7 @@ use super::{audio, hotkeys};
 use crate::core::{Category, Core, Page, name};
 use crate::theme::{self, size};
 use eframe::egui::{Rect, *};
+use rustclipper_core::estimate::human_bytes;
 use rustclipper_core::i18n::tr;
 use rustclipper_core::settings::*;
 
@@ -17,6 +18,8 @@ pub fn categories(ui: &mut Ui, core: &mut Core) {
         (own(general), "settings.general"),
         (own(Category::Appearance), "settings.appearance"),
         (own(Category::Storage), "capture.storage"),
+        (own(Category::Screenshots), "settings.screenshots"),
+        (own(Category::Gallery), "settings.gallery"),
         (own(Category::Hotkeys), "nav.hotkeys"),
         (own(Category::Devices), "settings.devices"),
         (own(Category::Notifications), "settings.notifications"),
@@ -74,7 +77,14 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
         Category::Storage => {
             theme::header(ui, tr("capture.storage"), subtitle);
             storage(ui, core);
+        }
+        Category::Screenshots => {
+            theme::header(ui, tr("settings.screenshots"), subtitle);
             screenshots(ui, core);
+        }
+        Category::Gallery => {
+            theme::header(ui, tr("settings.gallery"), subtitle);
+            gallery(ui, core);
         }
         Category::Hotkeys => hotkeys::show(ui, core),
         Category::Devices => {
@@ -120,6 +130,8 @@ fn appearance(ui: &mut Ui, core: &mut Core) {
 }
 
 fn screenshots(ui: &mut Ui, core: &mut Core) {
+    let monitors: Vec<(String, String)> = core.monitors.iter().map(|m| (m.id.clone(), m.label())).collect();
+    let wayland = core.is_wayland();
     theme::card(ui, tr("settings.screenshot"), |ui| {
         let s = &mut core.settings.screenshot;
         theme::row(ui, tr("screenshot.format"), "", |ui| {
@@ -130,7 +142,69 @@ fn screenshots(ui: &mut Ui, core: &mut Core) {
                 ui.add(DragValue::new(&mut s.quality).range(1..=100).suffix(" %"))
             });
         }
+        // No Wayland, é o portal que decide o que aparece na imagem.
+        if !wayland && !monitors.is_empty() {
+            let mut all = vec![None];
+            all.extend(monitors.iter().map(|m| Some(m.0.clone())));
+            if s.monitor.is_some() && !all.contains(&s.monitor) {
+                all.push(s.monitor.clone());
+            }
+            theme::row(ui, tr("screenshot.monitor"), tr("screenshot.monitor_hint"), |ui| {
+                ui.spacing_mut().combo_width = 220.0;
+                theme::combo(ui, "shot-monitor", &mut s.monitor, &all, |id| match id {
+                    None => tr("screenshot.same_source").into(),
+                    Some(id) => monitors.iter().find(|m| m.0 == *id).map_or(id.clone(), |m| m.1.clone()),
+                })
+            });
+        }
         theme::toggle_row(ui, tr("capture.cursor"), "", &mut s.cursor);
+        theme::row(ui, tr("screenshot.output"), "", |ui| {
+            ui.spacing_mut().combo_width = 220.0;
+            theme::combo(ui, "shot-output", &mut s.output, ShotOutput::ALL, |o| name("shot_output", o))
+        });
+        if s.output != ShotOutput::Copy {
+            theme::toggle_row(ui, tr("screenshot.open_after"), "", &mut s.open_after);
+        }
+    });
+    theme::card(ui, tr("screenshot.region"), |ui| {
+        let s = &mut core.settings.screenshot;
+        theme::toggle_row(ui, tr("screenshot.confirm"), tr("screenshot.confirm_hint"), &mut s.region_confirm);
+        if theme::toggle_row(ui, tr("screenshot.remember"), "", &mut s.remember_region) && !s.remember_region
+        {
+            s.last_region = None;
+        }
+    });
+    theme::card(ui, "", |ui| {
+        folder_row(ui, core);
+        ui.label(theme::muted(tr("screenshot.folder_hint")));
+    });
+}
+
+fn gallery(ui: &mut Ui, core: &mut Core) {
+    theme::card(ui, "", |ui| {
+        let g = &mut core.settings.gallery;
+        theme::row(ui, tr("gallery_settings.delete"), tr("gallery_settings.delete_hint"), |ui| {
+            ui.spacing_mut().combo_width = 200.0;
+            theme::combo(ui, "delete-mode", &mut g.delete, DeleteMode::ALL, |m| name("delete_mode", m))
+        });
+        theme::toggle_row(
+            ui,
+            tr("gallery_settings.confirm"),
+            tr("gallery_settings.confirm_hint"),
+            &mut g.confirm_trash,
+        );
+        theme::toggle_row(
+            ui,
+            tr("gallery_settings.refresh"),
+            tr("gallery_settings.refresh_hint"),
+            &mut g.auto_refresh,
+        );
+        let used = human_bytes(core.thumbs.disk_usage());
+        theme::row(ui, tr("gallery_settings.thumbs"), &used, |ui| {
+            if ui.button(tr("gallery_settings.clear")).clicked() {
+                core.thumbs.clear();
+            }
+        });
     });
 }
 
@@ -212,7 +286,7 @@ fn storage(ui: &mut Ui, core: &mut Core) {
         });
         let used = core.library.total_size().unwrap_or(0);
         theme::row(ui, tr("storage.used"), "", |ui| {
-            ui.label(rustclipper_core::estimate::human_bytes(used));
+            ui.label(human_bytes(used));
         });
         let s = &mut core.settings.storage;
         theme::row(ui, tr("storage.template"), tr("storage.template_hint"), |ui| {

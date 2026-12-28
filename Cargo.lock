@@ -3913,6 +3913,7 @@ dependencies = [
  "rustclipper-platform",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 

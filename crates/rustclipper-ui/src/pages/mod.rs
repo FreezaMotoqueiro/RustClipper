@@ -23,9 +23,9 @@ use eframe::egui::*;
 pub struct Pages {
     pub wizard: wizard::Wizard,
     media: Media,
-    gallery: gallery::Gallery,
+    pub gallery: gallery::Gallery,
     player: player::Viewer,
-    editor: editor::Editor,
+    pub editor: editor::Editor,
     games: games::Games,
     updates: updates::Updates,
     shown: Option<Page>,
@@ -35,7 +35,9 @@ impl Pages {
     pub fn show(&mut self, ui: &mut Ui, core: &mut Core) {
         if self.shown.is_none() {
             // Uma vez por abertura, para os clipes recentes já nascerem certos.
-            self.gallery.reindex(core, false);
+            if core.settings.gallery.auto_refresh {
+                self.gallery.reindex(core, false);
+            }
         }
         if self.shown != Some(core.page) {
             // Sair do player libera o decodificador.
@@ -52,12 +54,19 @@ impl Pages {
         if core.page != Page::Editor {
             self.editor.pause();
         }
+        if let Some(c) = self.media.deletion.take() {
+            // Os arquivos são soltos antes de a exclusão começar.
+            self.editor.release(core, &c.items);
+            self.player.close();
+            self.gallery.release(&c.items);
+            self.media.deletion.run(core, c);
+        }
         // Estas páginas controlam a própria altura.
         match core.page {
             Page::Record => record::show(ui, core, &mut self.media),
             Page::Gallery => self.gallery.show(ui, core, &mut self.media),
             Page::Player => self.player.show(ui, core),
-            Page::Editor => self.editor.show(ui, core),
+            Page::Editor => self.editor.show(ui, core, &mut self.media),
             page if page.area() == Area::Settings => {
                 settings::categories(ui, core);
                 self.scrolled(ui, core);
