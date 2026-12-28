@@ -188,7 +188,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | foreign-types | 0.5.0 | MIT/Apache-2.0 |  |
 | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 |  |
 | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 |  |
-| fs4 | 0.13.1 | MIT OR Apache-2.0 | ✔ |
+| fs4 | 1.1.1 | MIT OR Apache-2.0 | ✔ |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |  |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |  |
 | futures-executor | 0.3.34 | MIT OR Apache-2.0 |  |
@@ -244,7 +244,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | hybrid-array | 0.4.16 | MIT OR Apache-2.0 |  |
 | iana-time-zone | 0.1.65 | MIT OR Apache-2.0 |  |
 | iana-time-zone-haiku | 0.1.2 | MIT OR Apache-2.0 |  |
-| ico | 0.5.0 | MIT |  |
+| ico | 0.6.0 | MIT |  |
 | image | 0.25.10 | MIT OR Apache-2.0 | ✔ |
 | image-webp | 0.2.5 | MIT OR Apache-2.0 |  |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT |  |
@@ -336,6 +336,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | objc2-ui-kit | 0.2.2 | MIT |  |
 | objc2-ui-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |  |
 | objc2-uniform-type-identifiers | 0.2.2 | MIT |  |
+| objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT |  |
 | objc2-user-notifications | 0.2.2 | MIT |  |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |  |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 |  |
@@ -364,10 +365,9 @@ plataformas e é gerada por `scripts/licenses.py`.
 | piper | 0.2.5 | MIT OR Apache-2.0 |  |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |  |
 | plain | 0.2.3 | MIT/Apache-2.0 |  |
-| png | 0.17.16 | MIT OR Apache-2.0 |  |
 | png | 0.18.1 | MIT OR Apache-2.0 |  |
 | polling | 3.12.0 | Apache-2.0 OR MIT |  |
-| pollster | 0.4.0 | Apache-2.0/MIT |  |
+| pollster | 1.0.3 | MIT OR Apache-2.0 |  |
 | polycool | 0.4.0 | MIT OR Apache-2.0 |  |
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT |  |
 | portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT |  |
@@ -396,9 +396,9 @@ plataformas e é gerada por `scripts/licenses.py`.
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 |  |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |  |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |  |
-| rfd | 0.17.2 | MIT | ✔ |
+| rfd | 0.18.0 | MIT | ✔ |
 | ring | 0.17.14 | Apache-2.0 AND ISC |  |
-| rpassword | 7.5.5 | Apache-2.0 |  |
+| rpassword | 7.5.5 | Apache-2.0 | ✔ |
 | rsqlite-vfs | 0.2.0 | MIT |  |
 | rtoolbox | 0.0.8 | Apache-2.0 |  |
 | rusqlite | 0.44.0 | MIT | ✔ |
@@ -435,7 +435,7 @@ plataformas e é gerada por `scripts/licenses.py`.
 | sha2 | 0.11.3 | MIT OR Apache-2.0 | ✔ |
 | sharded-slab | 0.1.7 | MIT |  |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |  |
-| signal-hook | 0.3.18 | Apache-2.0/MIT | ✔ |
+| signal-hook | 0.4.7 | MIT OR Apache-2.0 | ✔ |
 | signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 |  |
 | simd-adler32 | 0.3.10 | MIT |  |
 | simd_cesu8 | 1.2.1 | Apache-2.0 OR MIT |  |
@@ -542,24 +542,34 @@ plataformas e é gerada por `scripts/licenses.py`.
 | winapi | 0.3.9 | MIT/Apache-2.0 |  |
 | winapi-i686-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 |  |
 | winapi-x86_64-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 |  |
+| windows | 0.101.0 | MIT OR Apache-2.0 | ✔ |
 | windows | 0.61.3 | MIT OR Apache-2.0 | ✔ |
 | windows | 0.62.2 | MIT OR Apache-2.0 | ✔ |
+| windows-collections | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-collections | 0.2.0 | MIT OR Apache-2.0 |  |
 | windows-collections | 0.3.2 | MIT OR Apache-2.0 |  |
+| windows-core | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-core | 0.61.2 | MIT OR Apache-2.0 |  |
 | windows-core | 0.62.2 | MIT OR Apache-2.0 |  |
+| windows-future | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-future | 0.2.1 | MIT OR Apache-2.0 |  |
 | windows-future | 0.3.2 | MIT OR Apache-2.0 |  |
+| windows-implement | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |  |
+| windows-interface | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |  |
 | windows-link | 0.1.3 | MIT OR Apache-2.0 |  |
 | windows-link | 0.100.0 | MIT OR Apache-2.0 |  |
 | windows-link | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |  |
+| windows-numerics | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-numerics | 0.2.0 | MIT OR Apache-2.0 |  |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |  |
+| windows-reference | 0.101.0 | MIT OR Apache-2.0 |  |
+| windows-result | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-result | 0.3.4 | MIT OR Apache-2.0 |  |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |  |
+| windows-strings | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-strings | 0.4.2 | MIT OR Apache-2.0 |  |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |  |
 | windows-sys | 0.101.0 | MIT OR Apache-2.0 |  |
@@ -568,7 +578,9 @@ plataformas e é gerada por `scripts/licenses.py`.
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |  |
 | windows-targets | 0.52.6 | MIT OR Apache-2.0 |  |
 | windows-threading | 0.1.0 | MIT OR Apache-2.0 |  |
+| windows-threading | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 |  |
+| windows-time | 0.101.0 | MIT OR Apache-2.0 |  |
 | windows-version | 0.1.7 | MIT OR Apache-2.0 |  |
 | windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 |  |
 | windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 |  |

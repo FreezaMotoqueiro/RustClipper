@@ -281,6 +281,13 @@
 "media.unfavorite" = "Remove from favorites"
 "media.unprotect" = "Remove protection"
 
+"menu.add" = "Add to menu"
+"menu.added" = "RustClipper was added to the application menu, at {path}. You can delete the downloaded file."
+"menu.hint" = "Creates an entry for your user only, with no administrator password."
+"menu.no" = "Not now"
+"menu.offer" = "Add RustClipper to the application menu?"
+"menu.remove" = "Remove from menu"
+"menu.title" = "Application menu"
 "nav.about" = "About"
 "nav.capture" = "Capture"
 "nav.diagnostics" = "Diagnostics"

@@ -2,15 +2,18 @@
 //! Uso: `cargo xtask --help`. O processo completo está em docs/RELEASE.md.
 
 mod artifacts;
+mod doctor;
+mod history;
 mod keys;
 mod notes;
 mod release;
+mod signing;
 mod version;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
 
 #[derive(Parser)]
 #[command(name = "cargo xtask", bin_name = "cargo xtask")]
@@ -44,27 +47,50 @@ enum Cmd {
         /// Aceita um conjunto incompleto de pacotes, em testes locais.
         #[arg(long)]
         partial: bool,
+        /// Tag da publicação, quando não é a padrão (`v` e a versão).
+        #[arg(long)]
+        tag: Option<String>,
     },
     /// Assina o manifesto e SHA256SUMS com a chave das variáveis de ambiente.
     Sign {
         #[arg(long)]
         dir: PathBuf,
+        /// Aceita uma chave descartável, em testes.
+        #[arg(long)]
+        test_key: bool,
     },
+    /// Lista os arquivos que uma publicação desta versão deve ter.
+    Assets,
     /// Confere nomes, tamanhos, resumos e assinaturas com a chave embutida.
     Verify {
         #[arg(long)]
         dir: PathBuf,
+        #[arg(long)]
+        tag: Option<String>,
     },
     /// Escreve as notas da versão atual em Markdown.
     Notes {
         /// Texto gerado pelo GitHub a partir dos pull requests.
         #[arg(long)]
         generated: Option<PathBuf>,
+        #[arg(long)]
+        tag: Option<String>,
+        /// Lista com os arquivos realmente enviados, um por linha.
+        #[arg(long)]
+        assets: Option<PathBuf>,
+        /// O instalador do Windows tem assinatura digital.
+        #[arg(long)]
+        windows_signed: bool,
     },
     /// Chaves de assinatura das atualizações.
     Keys {
         #[command(subcommand)]
         action: keys::Action,
+    },
+    /// Configuração inicial da assinatura.
+    Signing {
+        #[command(subcommand)]
+        action: signing::Action,
     },
 }
 
@@ -72,6 +98,14 @@ enum Cmd {
 fn root() -> PathBuf {
     let here = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
     PathBuf::from(here).parent().map(PathBuf::from).unwrap_or_default()
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<String> {
+    let o = Command::new("git").args(args).current_dir(root).output()?;
+    if !o.status.success() {
+        bail!("git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
 fn run() -> Result<()> {
@@ -84,13 +118,16 @@ fn run() -> Result<()> {
         Cmd::SetVersion { version } => version::set(&root(), &version),
         Cmd::VerifyTag { tag } => version::verify_tag(&root(), &tag),
         Cmd::CheckVersions => version::check(&root()),
-        Cmd::Manifest { dir, web, partial } => artifacts::manifest(&dir, &web, partial),
-        Cmd::Sign { dir } => artifacts::sign(&dir),
-        Cmd::Verify { dir } => artifacts::verify(&dir),
-        Cmd::Notes { generated } => {
-            print!("{}", notes::render(&root(), generated.as_deref())?);
+        Cmd::Manifest { dir, web, partial, tag } => artifacts::manifest(&dir, &web, partial, tag),
+        Cmd::Sign { dir, test_key } => artifacts::sign(&dir, test_key),
+        Cmd::Assets => artifacts::list(),
+        Cmd::Verify { dir, tag } => artifacts::verify(&dir, tag),
+        Cmd::Notes { generated, tag, assets, windows_signed } => {
+            let o = notes::Options { generated, tag, assets, windows_signed };
+            print!("{}", notes::render(&root(), &o)?);
             Ok(())
         }
+        Cmd::Signing { action } => signing::run(&action),
         Cmd::Keys { action } => keys::run(&action),
     }
 }

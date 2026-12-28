@@ -281,6 +281,13 @@
 "media.unfavorite" = "Remover dos favoritos"
 "media.unprotect" = "Remover proteção"
 
+"menu.add" = "Adicionar ao menu"
+"menu.added" = "RustClipper adicionado ao menu de aplicativos, em {path}. O arquivo baixado pode ser apagado."
+"menu.hint" = "Cria uma entrada só para o seu usuário, sem senha de administrador."
+"menu.no" = "Agora não"
+"menu.offer" = "Deseja integrar o RustClipper ao menu de aplicativos?"
+"menu.remove" = "Retirar do menu"
+"menu.title" = "Menu de aplicativos"
 "nav.about" = "Sobre"
 "nav.capture" = "Captura"
 "nav.diagnostics" = "Diagnóstico"

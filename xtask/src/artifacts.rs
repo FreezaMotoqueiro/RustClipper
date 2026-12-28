@@ -10,10 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const SUMS: &str = "SHA256SUMS";
+const SUMS_SIGNATURE: &str = "SHA256SUMS.sig";
 
 /// Versão mais antiga que entende este manifesto e sabe instalar os pacotes.
-/// Só muda quando o formato da atualização mudar.
-const MINIMUM_UPDATER: Version = Version::new(0, 2, 0);
+/// Só muda quando o formato da atualização mudar. A 0.1.0 e a 0.2.0 saíram sem
+/// instaladores e sem chave, então não há o que atualizar antes desta.
+const MINIMUM_UPDATER: Version = FIRST;
+/// Primeira versão publicada com instaladores.
+pub const FIRST: Version = Version::new(0, 2, 1);
 
 const KINDS: [(&str, Kind); 6] = [
     ("windows", Kind::Installer),
@@ -33,6 +37,43 @@ fn packages(v: &Version) -> BTreeSet<String> {
     KINDS.iter().map(|(_, k)| file_name(*k, v)).chain([tarball(v)]).collect()
 }
 
+/// Cópias com nome fixo, para os botões de download. Só nas versões finais,
+/// que são as que `releases/latest` encontra.
+pub const ALIASES: [(Kind, &str); 6] = [
+    (Kind::Installer, "RustClipper-Setup.exe"),
+    (Kind::Portable, "RustClipper-Windows-Portable.zip"),
+    (Kind::Appimage, "RustClipper-x86_64.AppImage"),
+    (Kind::Arch, "rustclipper-x86_64.pkg.tar.zst"),
+    (Kind::Deb, "rustclipper_amd64.deb"),
+    (Kind::Rpm, "rustclipper-x86_64.rpm"),
+];
+
+/// Cópia e original de cada nome fixo.
+fn aliases(v: &Version) -> Vec<(String, String)> {
+    let all = ALIASES.iter().map(|(k, a)| (a.to_string(), file_name(*k, v)));
+    if v.pre.is_empty() { all.collect() } else { vec![] }
+}
+
+/// Assinatura GPG do pacote do Arch, quando há uma chave GPG configurada.
+fn arch_signature(v: &Version) -> String {
+    format!("{}.sig", file_name(Kind::Arch, v))
+}
+
+/// Tudo o que uma publicação deve ter.
+fn assets(v: &Version) -> BTreeSet<String> {
+    let mut s = packages(v);
+    s.extend(aliases(v).into_iter().map(|(a, _)| a));
+    s.extend([manifest::FILE, manifest::SIGNATURE, SUMS, SUMS_SIGNATURE].map(String::from));
+    s
+}
+
+pub fn list() -> Result<()> {
+    let v = version::current(&crate::root())?;
+    assets(&v).iter().for_each(|a| println!("{a}"));
+    println!("opcional {}", arch_signature(&v));
+    Ok(())
+}
+
 fn present(dir: &Path) -> Result<BTreeMap<String, u64>> {
     let mut m = BTreeMap::new();
     for e in std::fs::read_dir(dir).with_context(|| dir.display().to_string())? {
@@ -47,10 +88,22 @@ fn present(dir: &Path) -> Result<BTreeMap<String, u64>> {
     Ok(m)
 }
 
-pub fn manifest(dir: &Path, web: &str, partial: bool) -> Result<()> {
+/// Data da publicação. O workflow usa a do commit, para uma nova tentativa gerar
+/// o mesmo manifesto.
+fn date() -> Result<chrono::DateTime<chrono::Utc>> {
+    match std::env::var("SOURCE_DATE_EPOCH") {
+        Ok(s) => chrono::DateTime::from_timestamp(s.parse()?, 0).context("SOURCE_DATE_EPOCH inválida"),
+        Err(_) => Ok(chrono::Utc::now()),
+    }
+}
+
+pub fn manifest(dir: &Path, web: &str, partial: bool, tag: Option<String>) -> Result<()> {
     let v = version::current(&crate::root())?;
-    let files = present(dir)?;
-    let wanted = packages(&v);
+    let mut files = present(dir)?;
+    let mut wanted = packages(&v);
+    if files.contains_key(&arch_signature(&v)) {
+        wanted.insert(arch_signature(&v));
+    }
     let names: BTreeSet<String> = files.keys().cloned().collect();
     if let Some(extra) = names.difference(&wanted).next() {
         bail!("arquivo inesperado: {extra}");
@@ -60,10 +113,16 @@ pub fn manifest(dir: &Path, web: &str, partial: bool) -> Result<()> {
         bail!("faltam: {}", missing.join(", "));
     }
     // Um pacote vazio ou truncado não pode ser publicado.
-    if let Some((n, s)) = files.iter().find(|(_, s)| **s < 100_000) {
+    if let Some((n, s)) = files.iter().find(|(n, s)| **s < 100_000 && !n.ends_with(".sig")) {
         bail!("{n} tem só {s} bytes");
     }
-    let tag = format!("v{v}");
+    let tag = tag.unwrap_or_else(|| crate::history::tag_name(&v));
+    if !partial {
+        for (alias, original) in aliases(&v) {
+            std::fs::copy(dir.join(&original), dir.join(&alias))?;
+            files.insert(alias, files[&original]);
+        }
+    }
     let mut sums = String::new();
     let mut hashes = BTreeMap::new();
     for name in files.keys() {
@@ -89,7 +148,7 @@ pub fn manifest(dir: &Path, web: &str, partial: bool) -> Result<()> {
         schema_version: manifest::SCHEMA,
         application: rustclipper_updater::APPLICATION.into(),
         channel: if v.pre.is_empty() { "stable" } else { "beta" }.into(),
-        published_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        published_at: date()?.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
         repository: repository().into(),
         minimum_updater_version: MINIMUM_UPDATER,
         artifacts,
@@ -107,22 +166,24 @@ pub fn manifest(dir: &Path, web: &str, partial: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn sign(dir: &Path) -> Result<()> {
+pub fn sign(dir: &Path, test_key: bool) -> Result<()> {
+    let sign = keys::signer(test_key)?;
     for f in [manifest::FILE, SUMS] {
         let data = std::fs::read(dir.join(f)).with_context(|| f.to_string())?;
-        std::fs::write(dir.join(format!("{f}.sig")), keys::sign(&data)?)?;
+        std::fs::write(dir.join(format!("{f}.sig")), sign(&data)?)?;
         println!("{f} assinado");
     }
     Ok(())
 }
 
 /// Confere uma pasta com exatamente o que uma publicação deve ter.
-pub fn verify(dir: &Path) -> Result<()> {
+pub fn verify(dir: &Path, tag: Option<String>) -> Result<()> {
     let v = version::current(&crate::root())?;
-    let mut wanted = packages(&v);
-    let sums_sig = format!("{SUMS}.sig");
-    wanted.extend([manifest::FILE, manifest::SIGNATURE, SUMS, &sums_sig].map(String::from));
+    let mut wanted = assets(&v);
     let files = present(dir)?;
+    if files.contains_key(&arch_signature(&v)) {
+        wanted.insert(arch_signature(&v));
+    }
     let names: BTreeSet<String> = files.keys().cloned().collect();
     if names != wanted {
         let list = |a: &BTreeSet<String>, b: &BTreeSet<String>| {
@@ -134,21 +195,25 @@ pub fn verify(dir: &Path) -> Result<()> {
     let read = |f: &str| std::fs::read(dir.join(f));
     let text = |f: &str| std::fs::read_to_string(dir.join(f));
     let fail = |e: rustclipper_updater::Error| anyhow::anyhow!("{e}");
-    signature::verify(&read(SUMS)?, &text(&sums_sig)?, &trusted).map_err(fail)?;
-    let mut listed = BTreeSet::new();
+    signature::verify(&read(SUMS)?, &text(SUMS_SIGNATURE)?, &trusted).map_err(fail)?;
+    let mut listed = BTreeMap::new();
     for line in text(SUMS)?.lines() {
         let (hash, name) = line.split_once("  ").context("SHA256SUMS ilegível")?;
         if hash_file(&dir.join(name))? != hash {
             bail!("{name} não confere com {SUMS}");
         }
-        listed.insert(name.to_string());
+        listed.insert(name.to_string(), hash.to_string());
     }
-    let mut expected_sums = packages(&v);
-    expected_sums.insert(manifest::FILE.into());
-    if listed != expected_sums {
+    let unlisted = [manifest::SIGNATURE, SUMS, SUMS_SIGNATURE];
+    if !listed.keys().eq(wanted.iter().filter(|n| !unlisted.contains(&n.as_str()))) {
         bail!("{SUMS} não lista todos os arquivos");
     }
-    let tag = format!("v{v}");
+    for (alias, original) in aliases(&v) {
+        if listed[&alias] != listed[&original] {
+            bail!("{alias} não é uma cópia de {original}");
+        }
+    }
+    let tag = tag.unwrap_or_else(|| crate::history::tag_name(&v));
     let expected = Expected { repository: repository(), tag: Some(&tag), web: "https://github.com" };
     let m = manifest::read(&read(manifest::FILE)?, &text(manifest::SIGNATURE)?, &trusted, &expected)
         .map_err(fail)?;

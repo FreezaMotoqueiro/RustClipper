@@ -1,0 +1,64 @@
+# Página de download em https://freezamotoqueiro.github.io/RustClipper/.
+# Só publica depois que o GitHub Pages for ligado em Settings > Pages, com a
+# origem "GitHub Actions" (docs/RELEASE.md). O programa não depende dela.
+name: Página de download
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+concurrency:
+  group: pages
+  cancel-in-progress: false
+permissions: {}
+
+jobs:
+  prepare:
+    name: Preparar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      enabled: ${{ steps.pages.outputs.enabled }}
+    steps:
+      - name: O GitHub Pages está ligado?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = workflow ]; then
+              echo "enabled=true" >>"$GITHUB_OUTPUT"
+          else
+              echo "::notice::GitHub Pages desligado; a página não foi publicada (docs/RELEASE.md)"
+          fi
+      - name: Baixar o código
+        if: steps.pages.outputs.enabled
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c "http.extraheader=Authorization: Basic $auth" fetch -q --depth 1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.pages.outputs.enabled
+        with: { path: site }
+
+  deploy:
+    name: Publicar
+    needs: prepare
+    if: needs.prepare.outputs.enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baixar RustClipper</title>
+<meta name="description" content="Grave sua tela e salve os melhores momentos depois que eles acontecem. Para Windows e Linux.">
+<!-- Só conversa com a API pública do GitHub. Sem cookies nem coleta de dados. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icone.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header>
+  <img src="icone.png" width="56" height="56" alt="">
+  <div>
+    <h1>RustClipper</h1>
+    <p>Grave sua tela e salve os melhores momentos depois que eles acontecem.</p>
+  </div>
+</header>
+<main>
+  <section aria-labelledby="baixar">
+    <h2 id="baixar">Baixar</h2>
+    <p id="versao" role="status">Consultando a versão mais recente…</p>
+    <div id="opcoes" hidden>
+      <div id="principais"></div>
+      <h3>Outras opções</h3>
+      <ul id="outras"></ul>
+    </div>
+    <p><a href="https://github.com/FreezaMotoqueiro/RustClipper/releases">Todas as versões e o que mudou</a></p>
+  </section>
+
+  <section aria-labelledby="instalar">
+    <h2 id="instalar">Como instalar</h2>
+    <h3>Windows</h3>
+    <ol>
+      <li>Baixe o instalador e abra o arquivo.</li>
+      <li>Clique em <strong>Instalar</strong>. Não é preciso senha de administrador.</li>
+      <li>Abra o RustClipper pelo menu Iniciar.</li>
+    </ol>
+    <h3>CachyOS, Arch, Ubuntu, Debian e Fedora</h3>
+    <ol>
+      <li>Baixe o pacote do seu sistema.</li>
+      <li>Abra o arquivo com o instalador de programas e confirme.</li>
+      <li>Abra o RustClipper pelo menu de aplicativos.</li>
+    </ol>
+    <h3>AppImage, para outros Linux</h3>
+    <ol>
+      <li>Nas propriedades do arquivo, marque que ele pode ser executado.</li>
+      <li>Abra. O programa oferece entrar no menu de aplicativos.</li>
+    </ol>
+    <p>Mais detalhes no <a href="https://github.com/FreezaMotoqueiro/RustClipper/blob/main/docs/GUIA-DO-USUARIO.md">guia do usuário</a>.</p>
+  </section>
+
+  <section aria-labelledby="requisitos">
+    <h2 id="requisitos">Requisitos</h2>
+    <ul>
+      <li>Computador de 64 bits (x86_64).</li>
+      <li>Windows 10 ou 11, ou Linux com glibc 2.39 ou mais nova: Ubuntu 24.04, Debian 13, Fedora, Arch e CachyOS atuais.</li>
+      <li>Uma placa de vídeo recente grava com menos esforço. Sem ela, o processador faz o trabalho.</li>
+    </ul>
+  </section>
+</main>
+<footer>
+  <a href="https://github.com/FreezaMotoqueiro/RustClipper">Código-fonte</a>
+  <a href="https://github.com/FreezaMotoqueiro/RustClipper/issues">Pedir ajuda</a>
+</footer>
+<script src="baixar.js"></script>
+</body>
+</html>

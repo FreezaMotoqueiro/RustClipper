@@ -4,10 +4,11 @@ use semver::Version;
 
 pub use rustclipper_core::settings::UpdateChannel as Channel;
 
-/// Aceita somente `vMAJOR.MINOR.PATCH[-pré]`. Metadados de compilação são
-/// recusados porque não participam da comparação.
+/// Aceita `vMAJOR.MINOR.PATCH[-pré]` e a forma antiga, sem o `v`, das primeiras
+/// versões. Metadados de compilação são recusados porque não participam da
+/// comparação.
 pub fn parse_tag(tag: &str) -> Option<Version> {
-    let v = Version::parse(tag.strip_prefix('v')?).ok()?;
+    let v = Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
     v.build.is_empty().then_some(v)
 }
 
@@ -41,9 +42,8 @@ mod tests {
     fn only_strict_tags_are_accepted() {
         assert_eq!(parse_tag("v1.2.3"), Some(v("1.2.3")));
         assert_eq!(parse_tag("v1.3.0-beta.1"), Some(v("1.3.0-beta.1")));
-        for bad in
-            ["1.2.3", "v1.2", "v01.2.3", "V1.2.3", "v1.2.3+x", "v1.2.3 ", "vv1.2.3", "release", "", "v"]
-        {
+        assert_eq!(parse_tag("0.2.0"), Some(v("0.2.0")));
+        for bad in ["v1.2", "v01.2.3", "V1.2.3", "v1.2.3+x", "v1.2.3 ", "vv1.2.3", "release", "", "v"] {
             assert_eq!(parse_tag(bad), None, "{bad}");
         }
     }

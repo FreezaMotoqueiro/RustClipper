@@ -245,6 +245,8 @@ pub struct Interface {
     pub gallery_list: bool,
     pub thumbnail_width: f32,
     pub window: Option<(f32, f32)>,
+    /// Já perguntou se o AppImage deve entrar no menu de aplicativos.
+    pub menu_offered: bool,
 }
 
 /// Ajustes específicos de um jogo. `None` herda o perfil global.
@@ -432,6 +434,7 @@ impl Default for Interface {
             gallery_list: false,
             thumbnail_width: 240.0,
             window: None,
+            menu_offered: false,
         }
     }
 }

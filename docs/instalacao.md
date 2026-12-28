@@ -1,5 +1,7 @@
 # Instalação
 
+Detalhes técnicos. Para um passo a passo simples, veja o [guia do usuário](GUIA-DO-USUARIO.md).
+
 Os arquivos estão em
 [Releases](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest). Nos
 comandos, troque `VERSÃO` pelo número.
@@ -63,6 +65,9 @@ chmod +x RustClipper-VERSÃO-linux-x86_64.AppImage
 Deixe-o em uma pasta sua, para ele poder se atualizar. Sem FUSE, defina
 `APPIMAGE_EXTRACT_AND_RUN=1`.
 
+`./RustClipper-VERSÃO-linux-x86_64.AppImage integrate` coloca o programa no menu de aplicativos, só
+para o seu usuário, e `integrate --remove` retira.
+
 Como alternativa, instale o GStreamer 1.22 ou mais novo com os plugins base, good, bad e PipeWire, e
 extraia `RustClipper-VERSÃO-linux-x86_64.tar.gz` ou compile com
 `cargo build --release -p rustclipper-app`.
@@ -77,7 +82,9 @@ se o arquivo veio deste repositório.
 
 O zip portátil dispensa instalação: extraia e abra `RustClipper.exe`.
 
-Instalação silenciosa: `RustClipper-VERSÃO-windows-x86_64-setup.exe /S /D=C:\Caminho`.
+Instalação silenciosa: `RustClipper-VERSÃO-windows-x86_64-setup.exe /S /D=C:\Caminho`. Ela cria só o
+atalho do menu Iniciar e não liga o início com o Windows. Sobre uma instalação existente, encerra o
+programa, finalizando uma gravação em andamento.
 
 ## Atualizar
 
@@ -85,7 +92,7 @@ Em **Configurações > Atualizações** o programa consulta, baixa, confere e in
 No Linux com pacote, o sistema pede a sua senha. Se algo der errado, veja
 [RECOVERY.md](RECOVERY.md).
 
-A versão 0.1.0 não tem atualizador: instale a seguinte por cima.
+A 0.1.0 e a 0.2.0 não se atualizam sozinhas: instale a 0.2.1 por cima.
 
 ## Remover
 

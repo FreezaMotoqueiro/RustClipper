@@ -116,7 +116,7 @@ mod tests {
             r("v2.0.0-beta.2", true, false),
             r("v2.0.0-beta.10", true, false),
             r("v9.0.0-nightly.1", true, false),
-            r("9.0.0", false, false),
+            r("0.2.0", false, false),
             r("ultima", false, false),
         ];
         let tag = |c| newest(&list, c).unwrap().1.tag.clone();
@@ -125,6 +125,18 @@ mod tests {
         // Marcada como experimental, mesmo com número de versão estável.
         assert!(newest(&[r("v4.0.0", true, false)], Channel::Stable).is_none());
         assert!(newest(&[], Channel::Beta).is_none());
+    }
+
+    #[test]
+    fn next_versions_are_newer() {
+        let v = |s: &str| Version::parse(s).unwrap();
+        for (installed, tag) in [("0.2.1", "v0.2.2"), ("0.2.9", "v0.2.10"), ("0.3.0-beta.2", "v0.3.0")] {
+            let list = [r(&format!("v{installed}"), false, false), r(tag, false, false)];
+            for channel in [Channel::Stable, Channel::Beta] {
+                let (found, release) = newest(&list, channel).unwrap();
+                assert!(found > v(installed) && release.tag == tag, "{installed} para {tag}");
+            }
+        }
     }
 
     #[test]

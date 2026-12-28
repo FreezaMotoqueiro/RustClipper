@@ -22,7 +22,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo build && scripts/e2e.sh && scripts/e2e-sources.sh
-scripts/lint.sh && scripts/test-publish.sh
+scripts/lint.sh && scripts/test-publish.sh && scripts/test-signing.sh
 ```
 
 Conferir o Windows a partir do Linux: `packaging/windows/build.sh`, que baixa o
@@ -58,7 +58,7 @@ Depois de alterar dependências, rode
   elementos já retirados devem ser ignorados.
 - Mudou o atualizador, os pacotes ou o encerramento? Rode `scripts/test-versions.sh`
   e `scripts/e2e-update.sh`. O recurso `test-server` nunca vai para um pacote real.
-- Não crie tags `v*` nem publique sem o dono do repositório pedir. Uma versão
+- Não crie tags nem publique sem o dono do repositório pedir. Uma versão
   publicada não é alterada. A versão só muda por `cargo xtask`.
 - No AppImage, `/proc/self/exe` aponta para uma montagem temporária. Para abrir o
   programa de novo use `rustclipper_core::process::launcher`.

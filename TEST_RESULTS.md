@@ -1,6 +1,6 @@
 # Resultados dos testes
 
-Data: 28/12/2026. Versão 0.1.0 e o que está em "Não lançado". Nada abaixo foi executado em uma placa de vídeo
+Data: 28/12/2026. Versão 0.2.0 e o que está em "Não lançado". Nada abaixo foi executado em uma placa de vídeo
 nem em um computador físico.
 
 ## Ambientes
@@ -16,8 +16,8 @@ nem em um computador físico.
 | Teste | Local |
 |---|---|
 | Formatação e clippy sem avisos | passou |
-| Unidade: atualizador 51, core 24, plataforma 10, publicação (`xtask`) 7, biblioteca 5, interface 5, motor 4, mídia 4, aplicativo 1 | 111 de 111 |
-| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 7 de 7 |
+| Unidade: atualizador 52, core 24, plataforma 11, publicação (`xtask`) 13, biblioteca 5, interface 5, motor 4, mídia 4, aplicativo 1 | 119 de 119 |
+| Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 8 de 8 |
 
 ## Ponta a ponta no Linux
 
@@ -35,6 +35,9 @@ galeria, player, editor, prévia de GIF e exportação precisa com recorte, cujo
 arquivo foi decodificado.
 
 O `e2e.sh` também passou com o AppImage, usando só as bibliotecas dele.
+
+`scripts/e2e-menu.sh` coloca o AppImage no menu em uma pasta de usuário temporária, abre pela entrada
+criada sem o arquivo baixado e retira. A pergunta na interface foi conferida na tela.
 
 ## Atualização de ponta a ponta
 
@@ -89,8 +92,24 @@ local. **P**: pendente.
 ### Publicação
 
 `scripts/test-publish.sh` publica em um GitHub simulado: publicação completa, versão já
-publicada intocada, envio interrompido e retomado, rascunho de outro commit recusado,
-arquivo corrompido no envio, correção de uma linha antiga e pacote faltando. O comando
+publicada intocada, falha passageira, envio interrompido e retomado, rascunho de outro commit
+recusado, arquivo corrompido no envio, arquivo público alterado ou apagado, correção de uma linha
+antiga, página publicada à mão sem instaladores (inclusive interrompida e com pacotes compilados de
+novo, sem trocar nenhum arquivo público), página imutável ou com arquivos de outra origem, tag sem
+`v`, mesma versão com e sem `v`, assinatura GPG, pacote faltando, secret vazio e chave de teste
+recusada.
+
+`scripts/test-signing.sh` monta o instalador e o zip com executáveis mínimos e chaves descartáveis:
+assina os dois executáveis, o desinstalador e o instalador, recusa senha errada, certificado de outro
+uso e a falta de certificado no modo `required`, e detecta um instalador alterado. Não usou carimbo de
+tempo nem certificado reconhecido pelo Windows.
+
+`cargo xtask signing setup` foi usado em um terminal, em uma cópia do repositório com chave
+descartável: cria, reaproveita, não substitui e recusa a pasta do repositório e ambiente temporário.
+`--configure-github` não foi executado.
+
+A página `site/` foi conferida no Chromium com respostas simuladas da API: Windows, celular e versão
+sem instaladores. O comando
 `cargo xtask release minor --publish` foi executado contra um repositório local. O
 workflow **Publicação** nunca foi executado no GitHub, porque depende da chave e de uma
 tag de verdade.
@@ -98,16 +117,26 @@ tag de verdade.
 ## Integração contínua
 
 O resultado atual fica em
-<https://github.com/FreezaMotoqueiro/RustClipper/actions/workflows/ci.yml>. A tabela
-abaixo é da 0.1.0.
+<https://github.com/FreezaMotoqueiro/RustClipper/actions/workflows/ci.yml>. Na
+[execução 52223408649](https://github.com/FreezaMotoqueiro/RustClipper/actions/runs/52223408649), em
+28/12/2026, as 11 tarefas passaram:
 
-Execução do commit `93aa4d8`:
+| Tarefa | O que faz |
+|---|---|
+| Conferências | formatação, scripts, workflows, licenças, chaves privadas no repositório, publicação simulada |
+| Instalador e assinaturas opcionais | `scripts/test-signing.sh` |
+| Linux (testes) | clippy, todos os testes, `e2e.sh`, `e2e-sources.sh` |
+| Linux (pacotes) | gera `.deb`, `.rpm`, `.tar.gz` e AppImage; `e2e.sh` e `e2e-menu.sh` com o AppImage |
+| Arch Linux | gera, instala, atualiza e remove o pacote |
+| Windows (instalador e portátil) | gera os dois |
+| Versões de teste, Instalar atualizar e remover (três) | pacotes no Ubuntu, Debian e Fedora |
+| Windows (instalar, gravar e atualizar) | veja abaixo |
 
-| Tarefa | O que faz | Resultado |
-|---|---|---|
-| Ubuntu 24.04 | formatação, clippy, todos os testes, `e2e.sh`, `e2e-sources.sh`, gera os pacotes e instala o `.deb` | passou |
-| Arch Linux | `makepkg`, instala o pacote e abre a linha de comando | passou |
-| Windows | instala em silêncio, testa codificadores, grava 5 s da tela com Direct3D 11 e Media Foundation, encerra e desinstala | passou |
+No Windows, em silêncio: instala, confere a lista de programas e o atalho, testa codificadores, grava a
+tela, instala por cima mantendo as escolhas e desinstala deixando um arquivo do usuário e as
+configurações. Pelas telas, com cliques: boas-vindas, opções, progresso e conclusão; abre de novo,
+escolhe desinstalar e remove. As imagens das telas, em inglês, foram vistas uma a uma. As telas em
+português, a pergunta durante uma gravação e escalas de tela maiores não foram vistas no Windows.
 
 O vídeo do Windows foi conferido pelo próprio programa ao salvar (o arquivo é
 reaberto e validado) e pelo tamanho, não por outro decodificador. Esse Windows não

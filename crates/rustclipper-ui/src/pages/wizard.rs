@@ -13,6 +13,7 @@ use rustclipper_engine::protocol::Command;
 
 #[derive(Default)]
 pub struct Wizard {
+    started: bool,
     step: usize,
 }
 
@@ -20,6 +21,11 @@ const STEPS: usize = 10;
 
 impl Wizard {
     pub fn show(&mut self, ui: &mut Ui, core: &mut Core) {
+        if !std::mem::replace(&mut self.started, true)
+            && let Some(on) = rustclipper_platform::autostart::installer_choice()
+        {
+            core.settings.startup.with_system = on;
+        }
         ui.horizontal(|ui| {
             let logo = core.logo(ui.ctx());
             ui.add(Image::new((logo, vec2(30.0, 30.0))));

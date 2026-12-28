@@ -38,6 +38,15 @@ for f in glob.glob(".github/workflows/*.yml"):
         if m and not m[1].startswith(("./", "*")) and not re.search(r"@[0-9a-f]{40}$", m[1]):
             raise SystemExit(f"{f}: {m[1]} não está fixada por SHA")
 P
+echo "== chaves privadas"
+# Mostra só o nome do arquivo, nunca o conteúdo.
+private=$(git ls-files --cached --others --exclude-standard | grep -iE '\.(pfx|p12)$|\.(private|secret|minisign)\.key$|\.private\.pem$|(^|/)rustclipper\.key$' || true)
+private+=$(git grep -lIE --untracked 'BEGIN ([A-Z]+ )*PRIVATE KEY|encrypted secret key|^RWRTY0Iy' -- ':!scripts/lint.sh' || true)
+if [ -n "$private" ]; then echo "chave privada no repositório: $private" >&2; exit 1; fi
+if grep -vE '^(#.*|RW[A-Za-z0-9+/]{54}|)$' crates/rustclipper-updater/keys/release.pub >/dev/null; then
+    echo "release.pub tem uma linha que não é uma chave pública" >&2; exit 1
+fi
+if grep -i teste crates/rustclipper-updater/keys/release.pub >/dev/null; then echo "release.pub tem uma chave de teste" >&2; exit 1; fi
 echo "== integração com o sistema"
 desktop-file-validate packaging/linux/*.desktop
 appstreamcli validate --no-net packaging/linux/*.metainfo.xml

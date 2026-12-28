@@ -20,6 +20,19 @@ function Need($Result, [string]$What) {
 
 Start-Process (Resolve-Path $Setup) "/S /D=$dir" -Wait
 if (-not (Test-Path $exe)) { throw 'o instalador não criou o executável' }
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'RustClipper.lnk'
+$desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'RustClipper.lnk'
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function Startup { (Get-ItemProperty $run -ErrorAction Ignore).RustClipper }
+$r = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustClipper'
+Write-Host "== lista de programas: $($r.DisplayName) $($r.DisplayVersion), $($r.Publisher), $($r.EstimatedSize) KB"
+if (-not $r.Publisher -or -not $r.DisplayIcon -or -not $r.UninstallString) { throw 'lista de programas incompleta' }
+if ($r.EstimatedSize -lt 50000) { throw 'tamanho estimado' }
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($menu)
+# O Windows devolve o caminho longo, e TEMP pode ser o curto (RUNNER~1).
+if ($shortcut.TargetPath -notlike '*\RustClipperTeste\RustClipper.exe') { throw "atalho do menu Iniciar: $($shortcut.TargetPath)" }
+if (Test-Path $desktop) { throw 'criou o atalho da área de trabalho sem perguntar' }
+if (Startup) { throw 'ligou a inicialização automática sem perguntar' }
 Need (Run '--version') 'versão'
 Need (Run @('probe-encoders', 'svtav1enc')) 'AV1 pela CPU'
 
@@ -52,9 +65,11 @@ try {
     Need (Run 'monitors') 'monitores'
     Need (Run 'encoders') 'codificadores'
 
+    if ((Run @('status', '--recording')).Code -eq 0) { throw 'gravação que não existe' }
     $r = Run @('recording', 'start')
     if ($r.Code -eq 0) {
         Start-Sleep 6
+        Need (Run @('status', '--recording')) 'gravação ativa'
         Need (Run @('recording', 'stop')) 'parar gravação'
         Start-Sleep 2
     } else {
@@ -75,7 +90,24 @@ try {
     if (Test-Path $env:GST_DEBUG_FILE) { Write-Host '== gst.log'; Get-Content $env:GST_DEBUG_FILE -TotalCount 60 }
 }
 
+Write-Host '== instalar por cima mantém as escolhas'
+Remove-Item $menu
+New-Item -ItemType File $desktop | Out-Null
+if (-not (Test-Path $run)) { New-Item $run | Out-Null }
+Set-ItemProperty $run RustClipper 'escolha do usuário'
+Set-Content (Join-Path $dir 'arquivo do usuário.txt') 'meu'
+Start-Process (Resolve-Path $Setup) "/S /D=$dir" -Wait
+if (Test-Path $menu) { throw 'recriou um atalho apagado' }
+if (-not (Test-Path $desktop)) { throw 'apagou o atalho da área de trabalho' }
+if ((Startup) -ne 'escolha do usuário') { throw 'mudou a inicialização automática' }
+Need (Run '--version') 'versão depois de reparar'
+
+Write-Host '== desinstalar'
 Start-Process (Join-Path $dir 'Uninstall.exe') '/S' -Wait
 for ($i = 0; $i -lt 40 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
 if (Test-Path $exe) { throw 'o desinstalador deixou o executável' }
+$left = @(Get-ChildItem $dir -Recurse -ErrorAction Ignore | ForEach-Object Name)
+if ("$left" -ne 'arquivo do usuário.txt') { throw "sobrou: $left" }
+if ((Test-Path $desktop) -or (Startup)) { throw 'sobrou atalho ou inicialização automática' }
+if (-not (Test-Path (Join-Path $env:RUSTCLIPPER_HOME 'config/settings.toml'))) { throw 'apagou as configurações' }
 Write-Host 'TUDO CERTO'

@@ -50,6 +50,18 @@ jobs:
       - name: Script de publicação com um GitHub simulado
         run: scripts/test-publish.sh
 
+  signing:
+    name: Instalador e assinaturas opcionais (chaves de teste)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip unzip osslsigncode openssl gnupg
+      - run: scripts/test-signing.sh
+
   linux:
     name: Linux (testes)
     runs-on: ubuntu-24.04
@@ -81,6 +93,10 @@ jobs:
       - run: packaging/linux/build.sh
       - name: Ponta a ponta com o AppImage
         run: scripts/e2e.sh dist/*.AppImage
+      - name: AppImage no menu de aplicativos
+        run: |
+          sudo apt-get install -y --no-install-recommends desktop-file-utils
+          scripts/e2e-menu.sh dist/*.AppImage
       - uses: &upload actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
@@ -236,6 +252,15 @@ jobs:
       - name: Instalar, gravar e remover
         shell: pwsh
         run: scripts/e2e-windows.ps1 -Setup (Get-Item dist/*-setup.exe)
+      - name: Instalar e remover pelas telas
+        shell: powershell
+        run: scripts/e2e-setup-windows.ps1 -Setup (Get-Item dist/*-setup.exe) -Screens telas
+      - uses: *upload
+        if: ${{ !cancelled() }}
+        with:
+          name: telas-do-instalador
+          path: telas
+          retention-days: 7
       - name: Atualizar o instalado
         shell: pwsh
         run: scripts/e2e-update-windows.ps1 -Versions versoes -Format installer

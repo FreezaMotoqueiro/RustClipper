@@ -60,6 +60,16 @@ enum Cmd {
     Status {
         #[arg(long)]
         json: bool,
+        /// Usado pelo instalador: termina com 0 só durante uma gravação.
+        #[arg(long, hide = true)]
+        recording: bool,
+    },
+    /// Coloca o AppImage no menu de aplicativos, sem precisar de root.
+    #[cfg(target_os = "linux")]
+    Integrate {
+        /// Retira do menu e apaga a cópia criada.
+        #[arg(long)]
+        remove: bool,
     },
     /// Lista os monitores detectados.
     Monitors,
@@ -157,8 +167,19 @@ fn run(cli: Cli) -> Result<()> {
                 }
             })
         }
-        Cmd::Status { json } => {
+        #[cfg(target_os = "linux")]
+        Cmd::Integrate { remove } => {
+            if remove {
+                return rustclipper_platform::menu::remove();
+            }
+            println!("{}", rustclipper_platform::menu::add()?.display());
+            return Ok(());
+        }
+        Cmd::Status { json, recording } => {
             let s = client.status()?;
+            if recording {
+                return if s.recording == RecordingState::Stopped { bail!("sem gravação") } else { Ok(()) };
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&s)?);
             } else {

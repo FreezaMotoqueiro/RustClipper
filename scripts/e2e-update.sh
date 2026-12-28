@@ -168,7 +168,7 @@ if [ "$format" = appimage ]; then
     { head -c "$offset" "$bin"; cat "$work/fs"; } >"$f"
     RUSTCLIPPER_UPDATE_SIGNING_KEY=$(cat "$made/teste.key"); export RUSTCLIPPER_UPDATE_SIGNING_KEY
     "$made/xtask" manifest --dir "${f%/*}" --web "$RUSTCLIPPER_TEST_UPDATE_SERVER" --partial
-    "$made/xtask" sign --dir "${f%/*}"; unset CARGO_MANIFEST_DIR
+    "$made/xtask" sign --test-key --dir "${f%/*}"; unset CARGO_MANIFEST_DIR
     good=$(sha256sum <"$bin")
     rc update check; until_state "u['phase']=='UpdateAvailable'"
     rc update install; until_state "u['phase']=='RolledBack' and s['version']=='1.0.0-test.2'" 600

@@ -1,42 +1,54 @@
-# Publica uma versão a partir de uma tag criada por `cargo xtask release`.
-# O processo e a recuperação estão em docs/RELEASE.md.
+# Publica uma versão. O caminho normal é o botão "Nova versão" ou
+# `cargo xtask release`, que criam a tag e chegam aqui. Uma página publicada à
+# mão também é completada, se a tag for deste código. Detalhes em docs/RELEASE.md.
 name: Publicação
-run-name: Publicação ${{ inputs.tag || github.ref_name }}
+run-name: Publicação ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]*.[0-9]*.[0-9]*", "[0-9]*.[0-9]*.[0-9]*"]
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
         description: Tag existente, para refazer uma publicação que não terminou
         required: true
         type: string
+# Uma execução por versão, com ou sem `v`. A segunda espera e, se a primeira
+# terminou tudo, encerra sem compilar.
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: >-
+    release-${{ startsWith(inputs.tag || github.event.release.tag_name || github.ref_name, 'v')
+    && (inputs.tag || github.event.release.tag_name || github.ref_name)
+    || format('v{0}', inputs.tag || github.event.release.tag_name || github.ref_name) }}
   cancel-in-progress: false
 permissions: {}
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
 
 jobs:
   validate:
     name: Conferir a tag
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs:
       sha: ${{ steps.tag.outputs.sha }}
+      state: ${{ steps.state.outputs.state }}
     steps:
-      - name: Baixar a tag e a main
+      - name: Baixar as tags e a main
         env:
           TOKEN: ${{ github.token }}
         run: |
-          if ! [[ $TAG =~ ^v[0-9A-Za-z.-]+$ ]]; then echo "tag inválida"; exit 1; fi
+          if ! [[ $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$ ]]; then
+              echo "::error::a tag não é de uma versão, como v1.2.3 ou v1.2.3-beta.1"; exit 1
+          fi
           git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c "http.extraheader=Authorization: Basic $auth" fetch -q \
-              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$TAG:refs/tags/$TAG" refs/heads/main:refs/remotes/origin/main
+          git -c "http.extraheader=Authorization: Basic $auth" fetch -q origin \
+              '+refs/tags/*:refs/tags/*' refs/heads/main:refs/remotes/origin/main
           git checkout -q "refs/tags/$TAG"
       - name: Commit da main
         id: tag
@@ -45,27 +57,54 @@ jobs:
           git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$TAG não está na main"; exit 1; }
           echo "sha=$sha" >>"$GITHUB_OUTPUT"
       - run: cargo xtask verify-tag "$TAG"
-      - name: Versão ainda não publicada
+      - name: Chave pública no código
+        run: |
+          if ! grep -q '^RW' crates/rustclipper-updater/keys/release.pub; then
+              echo "::error::falta a chave pública; rode cargo xtask signing setup (docs/SIGNING.md)"; exit 1
+          fi
+      - name: O que já foi publicado
+        id: state
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
-              echo "::error::$TAG já foi publicada; publique uma versão nova"; exit 1
-          fi
+          state=$(scripts/publish-release.sh state "$TAG" "$(git rev-parse HEAD)")
+          echo "state=$state" >>"$GITHUB_OUTPUT"
+          if [ "$state" = complete ]; then echo "$TAG já está completa e conferida." >>"$GITHUB_STEP_SUMMARY"; fi
+      - name: Como resolver
+        if: failure()
+        run: |
+          cat >>"$GITHUB_STEP_SUMMARY" <<'T'
+          ### Nada foi compilado nem publicado
+          O motivo está em vermelho acima. Uma tag criada pelo site do GitHub não muda o número da versão
+          no código, então normalmente não pode virar uma versão com instaladores.
+          O caminho que faz tudo é **Actions > Nova versão > Run workflow**. Não é preciso apagar a tag
+          nem a página que já existem.
+          T
 
-  signing:
-    name: Conferir a chave de assinatura
+  build:
+    name: Testar e empacotar
     needs: validate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment: release
+    if: needs.validate.outputs.state != 'complete'
     permissions:
       contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      sha: ${{ needs.validate.outputs.sha }}
+
+  # Único job com acesso às chaves. Uma aprovação, se o environment pedir.
+  publish:
+    name: Assinar e publicar
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: write
     env:
       COMMIT: ${{ needs.validate.outputs.sha }}
+      CARGO_MANIFEST_DIR: ${{ github.workspace }}/xtask
     steps:
-      - &checkout
-        name: Baixar o código
+      - name: Baixar o código
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -74,53 +113,57 @@ jobs:
           git -c "http.extraheader=Authorization: Basic $auth" fetch -q --depth 1 \
               "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$COMMIT"
           git checkout -q FETCH_HEAD
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >>"$GITHUB_ENV"
       # Compila antes, para a chave não existir enquanto roda código de terceiros.
-      - &xtask
-        name: Ferramentas
-        run: cargo build --locked -p xtask
-      - run: target/debug/xtask keys check
+      - name: Ferramentas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis osslsigncode zip unzip
+          cargo build --locked -p xtask
+      - name: Conferir a chave de assinatura
+        run: target/debug/xtask keys check
         env:
-          CARGO_MANIFEST_DIR: ${{ github.workspace }}/xtask
           RUSTCLIPPER_UPDATE_SIGNING_KEY: ${{ secrets.RUSTCLIPPER_UPDATE_SIGNING_KEY }}
           RUSTCLIPPER_UPDATE_SIGNING_PASSWORD: ${{ secrets.RUSTCLIPPER_UPDATE_SIGNING_PASSWORD }}
-
-  build:
-    name: Testar e empacotar
-    needs: [validate, signing]
-    permissions:
-      contents: read
-    uses: ./.github/workflows/ci.yml
-    with:
-      sha: ${{ needs.validate.outputs.sha }}
-
-  publish:
-    name: Assinar e publicar
-    needs: [validate, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment: release
-    permissions:
-      contents: write
-    env:
-      COMMIT: ${{ needs.validate.outputs.sha }}
-    steps:
-      - *checkout
-      - *xtask
       - uses: &download actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: linux, path: release }
       - uses: *download
         with: { name: arch, path: release }
       - uses: *download
         with: { name: windows, path: release }
+      - name: Assinatura digital do Windows
+        run: packaging/windows/sign-release.sh release
+        env:
+          WINDOWS_SIGNING_MODE: ${{ vars.WINDOWS_SIGNING_MODE }}
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      - name: Assinatura GPG do pacote do Arch
+        run: packaging/arch/sign.sh release
+        env:
+          RUSTCLIPPER_GPG_KEY: ${{ secrets.RUSTCLIPPER_GPG_KEY }}
+          RUSTCLIPPER_GPG_PASSWORD: ${{ secrets.RUSTCLIPPER_GPG_PASSWORD }}
+      - name: Pacotes que uma tentativa anterior já publicou
+        run: scripts/publish-release.sh adopt "$TAG" "$COMMIT" release
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Manifesto e resumos
-        run: cargo xtask manifest --dir release
+        run: target/debug/xtask manifest --dir release --tag "$TAG"
       - name: Assinar
         run: target/debug/xtask sign --dir release
         env:
-          CARGO_MANIFEST_DIR: ${{ github.workspace }}/xtask
           RUSTCLIPPER_UPDATE_SIGNING_KEY: ${{ secrets.RUSTCLIPPER_UPDATE_SIGNING_KEY }}
           RUSTCLIPPER_UPDATE_SIGNING_PASSWORD: ${{ secrets.RUSTCLIPPER_UPDATE_SIGNING_PASSWORD }}
       - name: Rascunho, envio, conferência e publicação
-        run: scripts/publish-release.sh "$TAG" "$COMMIT" release
+        run: scripts/publish-release.sh publish "$TAG" "$COMMIT" release
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Links permanentes de download
+        run: |
+          latest=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest")
+          if [ "${latest##*/}" != "$TAG" ]; then echo "$TAG não é a versão mais recente do canal estável"; exit; fi
+          for f in release/*; do
+              f=${f##*/}
+              if [[ $f == *"${TAG#v}"* ]]; then continue; fi
+              curl -fsSLI --retry 5 --retry-all-errors -o /dev/null -w "%{http_code} $f\n" \
+                  "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/$f"
+          done
