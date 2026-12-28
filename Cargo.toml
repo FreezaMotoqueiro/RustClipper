@@ -39,7 +39,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 tempfile = "3"
 semver = { version = "1", features = ["serde"] }
 sha2 = "0.10"
-fs4 = "0.13"
+fs4 = "1.1"
 
 [profile.release]
 opt-level = 3
