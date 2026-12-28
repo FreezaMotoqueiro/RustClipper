@@ -34,7 +34,9 @@ hardware real.
 | Áudio do sistema | [CONCLUÍDO E TESTADO] |
 | Microfone físico, áudio por aplicativo, filtros, apertar para falar | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Atalhos globais no X11 | [CONCLUÍDO E TESTADO] |
-| Atalhos pelo portal e no Windows | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
+| Atalhos no KDE Plasma pelo KGlobalAccel, reconexão, conflitos e prioridade | [CONCLUÍDO E TESTADO] no KWin 6.6 sem monitor; Plasma em computador real, pendente |
+| Atalhos pelo portal | registro e reconexão testados com o portal do KDE; GNOME, Hyprland e Flatpak pendentes |
+| Atalhos no Windows | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Bandeja e notificações | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Detecção de jogos e perfis | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
 | Interface nova: navegação, Gravar, galeria, player, editor, assistente | [CONCLUÍDO E TESTADO] no X11 virtual; Plasma, Wayland e Windows pendentes |

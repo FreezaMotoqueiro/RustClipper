@@ -20,6 +20,10 @@ pub struct Device {
 
 /// Dispositivos de saída (para capturar o som do sistema) e microfones.
 pub fn devices() -> Vec<Device> {
+    // Os provedores do GStreamer são únicos no processo: duas consultas juntas
+    // corrompiam a memória e derrubavam a captura.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let monitor = gst::DeviceMonitor::new();
     let caps = gst::Caps::new_empty_simple("audio/x-raw");
     monitor.add_filter(Some("Audio/Source"), Some(&caps));

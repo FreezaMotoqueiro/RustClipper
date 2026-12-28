@@ -1,5 +1,6 @@
 //! Cliente usado pela interface e pela linha de comando.
 
+use crate::dispatch;
 use crate::ipc;
 use crate::protocol::{Command, Reply, Status};
 use anyhow::{Result, bail};
@@ -58,6 +59,22 @@ impl Client {
             Reply::Status(s) => Ok(*s),
             _ => bail!("resposta inesperada"),
         }
+    }
+
+    /// Oferece uma tecla ao processo de captura, sem iniciá-lo. `false` quando
+    /// ele está fechado, travado ou recusou: aí a ação original deve acontecer.
+    pub fn dispatch(self, action: &str, alternative: bool) -> bool {
+        let id = format!("{}-{}", std::process::id(), dispatch::now_ms());
+        let deadline_ms = dispatch::now_ms() + dispatch::LIMIT.as_millis() as u64;
+        let c = Command::HotkeyDispatch { action: action.into(), id, deadline_ms, alternative };
+        let (tx, rx) = std::sync::mpsc::channel();
+        // A espera vai além do prazo do servidor: quando ela acaba, ele já não
+        // pode mais aceitar o pedido.
+        std::thread::spawn(move || {
+            let mut client = self;
+            let _ = tx.send(matches!(client.call(&c), Ok((Reply::Dispatched(true), _))));
+        });
+        rx.recv_timeout(dispatch::LIMIT + Duration::from_millis(500)).unwrap_or(false)
     }
 
     pub fn is_running(&mut self) -> bool {

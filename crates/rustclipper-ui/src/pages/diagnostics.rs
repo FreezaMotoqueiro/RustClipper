@@ -2,10 +2,10 @@ use crate::core::{Core, Page};
 use crate::theme;
 use eframe::egui::*;
 use rustclipper_core::estimate::human_bytes;
-use rustclipper_core::i18n::{tr, tr_with};
+use rustclipper_core::i18n::{tr, tr_dyn, tr_with};
 use rustclipper_engine::protocol::Command;
 use rustclipper_engine::updater::Request;
-use rustclipper_platform::hotkeys;
+use rustclipper_platform::hotkeys::{self, Service, Slot};
 use std::fmt::Write;
 
 pub fn show(ui: &mut Ui, core: &mut Core) {
@@ -33,12 +33,39 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
         }
     });
     theme::card(ui, tr("settings.hotkeys"), |ui| {
-        for (a, s) in &core.status.hotkeys {
-            let label = rustclipper_core::i18n::tr_dyn(&format!("action.{a}"));
-            match s {
-                hotkeys::Status::Active(k) => line(ui, true, &label, &hotkeys::pretty(k)),
-                hotkeys::Status::Failed(e) => line(ui, false, &label, e),
+        let r = &core.status.hotkeys;
+        let state = tr_dyn(r.service.key());
+        let ok = matches!(r.service, Service::Active | Service::Stopped);
+        line(ui, ok, r.backend.label(), &state);
+        if let Some(e) = &r.last_error {
+            let n = r.recovered.to_string();
+            line(
+                ui,
+                ok,
+                tr("hotkey.last_error"),
+                &format!("{e} ({})", tr_with("hotkey.recovered", &[("n", &n)])),
+            );
+        }
+        for (a, s) in r.shortcuts.iter().filter(|(_, s)| s.slot != Slot::Off) {
+            let key = if s.assigned.is_empty() { &s.requested } else { &s.assigned };
+            // Cada etapa separada: registro, tecla recebida e ação concluída.
+            let mut text = format!("{key} · {}", crate::hotkey_field::describe(s));
+            let _ = write!(text, " · {}", tr_with("hotkey.received", &[("n", &s.received.to_string())]));
+            let last = core.status.hotkey_outcomes.get(a);
+            if let Some(o) = last {
+                let result = match o.ok {
+                    None => tr("hotkey.outcome_running"),
+                    Some(true) => tr("hotkey.outcome_ok"),
+                    Some(false) => tr("hotkey.outcome_failed"),
+                };
+                let _ = write!(text, " · {result} {}", o.text);
             }
+            let fine = s.slot.works() && last.is_none_or(|o| o.ok != Some(false));
+            line(ui, fine, &tr_dyn(&format!("action.{a}")), &text);
+        }
+        if ui.button(tr("diag.copy")).clicked() {
+            ui.copy_text(hotkeys::describe_report(&core.status.hotkeys));
+            core.toast(tr("common.copied"), false);
         }
     });
     theme::card(ui, tr("diag.report"), |ui| {
@@ -134,6 +161,8 @@ fn report(core: &Core, hide: bool) -> String {
     let mut settings = core.settings.clone();
     if hide {
         status.game = None;
+        // O resultado de uma ação pode citar o nome de um arquivo.
+        status.hotkey_outcomes.values_mut().for_each(|o| o.text.clear());
         status.events.clear();
         for o in &mut status.outputs {
             // O título da janela capturada pode revelar conteúdo.

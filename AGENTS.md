@@ -28,6 +28,9 @@ scripts/lint.sh && scripts/test-publish.sh && scripts/test-signing.sh
 Conferir o Windows a partir do Linux: `packaging/windows/build.sh`, que baixa o
 GStreamer oficial e gera o instalador.
 
+Atalhos no KDE: `dbus-run-session -- scripts/e2e-plasma.py`, com o KWin 6 instalado.
+Usa teclas reais em um KWin sem monitor e não toca na sua sessão.
+
 `scripts/e2e-wayland.sh` precisa de sway, PipeWire, WirePlumber e
 xdg-desktop-portal-wlr. Sem GPU, veja a variável `XDPW` no script.
 
@@ -37,6 +40,7 @@ xdg-desktop-portal-wlr. Sem GPU, veja a variável `XDPW` no script.
 |---|---|
 | codificadores e a ordem de escolha | `rustclipper-media/src/encoders.rs` |
 | fontes e caminhos de captura | `rustclipper-media/src/capture.rs` |
+| atalhos globais, conflitos e prioridade | `rustclipper-platform/src/hotkeys/` |
 | buffer do replay | `rustclipper-core/src/replay.rs` |
 | estados da captura | `rustclipper-engine/src/state.rs` |
 | mensagens entre processos | `rustclipper-engine/src/protocol.rs` |
