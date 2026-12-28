@@ -1,15 +1,13 @@
 # Situação do projeto
 
-Versão 0.2.0 com mudanças não lançadas, em 28/12/2026.
+Versão 0.2.1, publicada em 28/12/2026.
 
 **Fase atual:** base completa e testada em ambiente virtual; falta validação em
 hardware real.
 
-**Última tarefa concluída:** instaladores, assinatura e publicação. As versões 0.1.0 e 0.2.0
-saíram só como página, sem arquivos; a próxima é a 0.2.1.
+**Última tarefa concluída:** publicação da 0.2.1, a primeira com instaladores e assinatura.
 
-**Depende do mantenedor:** cadastrar os secrets e
-lançar a 0.2.1 pelo botão **Nova versão** ([docs/SIGNING.md](docs/SIGNING.md)).
+**Depende do mantenedor:** testar a 0.2.1 em um computador com placa de vídeo.
 
 ## Significado dos estados
 
@@ -48,12 +46,12 @@ lançar a 0.2.1 pelo botão **Nova versão** ([docs/SIGNING.md](docs/SIGNING.md)
 | Pacotes .deb e Arch | [CONCLUÍDO E TESTADO] no executor do GitHub: gerados e instalados |
 | Pacote .rpm | [CONCLUÍDO E TESTADO] em contêiner do Fedora no GitHub |
 | AppImage | [CONCLUÍDO E TESTADO] em ambiente virtual; em GPU, pendente |
-| Atualização pela interface: AppImage, Arch, Debian/Ubuntu, Fedora, instalador e portátil do Windows | [CONCLUÍDO E TESTADO] com versões e chave de teste |
+| Atualização pela interface: AppImage, Arch, Debian/Ubuntu, Fedora, instalador e portátil do Windows | [CONCLUÍDO E TESTADO] com versões e chave de teste; entre duas versões oficiais, pendente |
 | AppImage no menu de aplicativos | [CONCLUÍDO E TESTADO] em ambiente virtual; no Plasma, pendente |
 | Pedido de senha do Polkit no Plasma | [IMPLEMENTADO, VALIDAÇÃO PENDENTE] |
-| `signing setup`, `signing status` e `release doctor` | [CONCLUÍDO E TESTADO] com chave descartável; chave real criada no Windows; `--configure-github` pendente |
-| `cargo xtask release` e script de publicação | [CONCLUÍDO E TESTADO] com repositório local e GitHub simulado |
-| Workflow Publicação | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; faltam os secrets e uma tag real |
+| `signing setup`, `signing status` e `release doctor` | [CONCLUÍDO E TESTADO] com chave descartável; chave real criada e cadastrada pelo Windows |
+| `cargo xtask release` e script de publicação | [CONCLUÍDO E TESTADO] com GitHub simulado e na 0.2.1 |
+| Workflows Nova versão e Publicação | [CONCLUÍDO E TESTADO] na [0.2.1](https://github.com/FreezaMotoqueiro/RustClipper/releases/tag/v0.2.1) |
 | Assinaturas Authenticode e GPG | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; testadas com chaves descartáveis, faltam as reais |
 | Página de download | [IMPLEMENTADO, VALIDAÇÃO PENDENTE]; falta ligar o GitHub Pages |
 | `rustclipper-bin` para o AUR | [PARCIAL]; modelo escrito, não testado nem publicado |
