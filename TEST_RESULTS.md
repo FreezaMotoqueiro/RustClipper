@@ -16,7 +16,7 @@ nem em um computador físico.
 | Teste | Local |
 |---|---|
 | Formatação e clippy sem avisos | passou |
-| Unidade: atualizador 52, core 24, plataforma 11, publicação (`xtask`) 13, biblioteca 5, interface 5, motor 4, mídia 4, aplicativo 1 | 119 de 119 |
+| Unidade: atualizador 52, core 24, plataforma 11, publicação (`xtask`) 14, biblioteca 5, interface 5, motor 4, mídia 4, aplicativo 1 | 120 de 120 |
 | Mídia com fonte sintética: replay e gravação no mesmo codificador, divisão de arquivo, edição e exportação, recuperação, codecs por software, quadros B e sincronia | 8 de 8 |
 
 ## Ponta a ponta no Linux
@@ -106,13 +106,22 @@ tempo nem certificado reconhecido pelo Windows.
 
 `cargo xtask signing setup` foi usado em um terminal, em uma cópia do repositório com chave
 descartável: cria, reaproveita, não substitui e recusa a pasta do repositório e ambiente temporário.
-`--configure-github` não foi executado.
+Em 28/12/2026 o mantenedor criou a chave real no Windows e
+cadastrou os secrets com `--configure-github`.
 
 A página `site/` foi conferida no Chromium com respostas simuladas da API: Windows, celular e versão
 sem instaladores. O comando
-`cargo xtask release minor --publish` foi executado contra um repositório local. O
-workflow **Publicação** nunca foi executado no GitHub, porque depende da chave e de uma
-tag de verdade.
+`cargo xtask release minor --publish` foi executado contra um repositório local. 
+
+### Primeira publicação oficial
+
+A 0.2.1 saiu em 28/12/2026 pelo botão **Nova versão**
+([publicação 52327416119](https://github.com/FreezaMotoqueiro/RustClipper/actions/runs/52327416119)).
+Os 17 arquivos foram baixados pelos links permanentes. As somas batem, `cargo xtask verify` aceita a
+assinatura com a chave de `release.pub`, e o AppImage baixado informa a versão 0.2.1.
+
+A consulta de atualizações pelo programa no GitHub real e a atualização entre duas versões oficiais
+ainda não foram testadas.
 
 ## Integração contínua
 
