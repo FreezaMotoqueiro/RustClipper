@@ -213,6 +213,19 @@ def rc(*args):
     subprocess.run([BIN, *args], check=True, timeout=15)
 
 
+def stop_all():
+    """Encerra tudo o que nasceu nesta sessão, inclusive serviços do D-Bus, que
+    ficariam vivos segurando a saída do script."""
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                ours = f"HOME={WORK}/home".encode() in f.read().split(b"\0")
+            if ours and int(pid) != os.getpid():
+                os.kill(int(pid), signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def main():
     kwin = Kwin()
     print("== processo de captura antes do KWin")
@@ -302,7 +315,7 @@ if __name__ == "__main__":
         main()
         ok = True
     finally:
-        subprocess.run(["pkill", "-KILL", "-P", str(os.getpid())])
+        stop_all()
         if not ok:
             for name in ("kwin.log", "daemon.log"):
                 if os.path.exists(f"{WORK}/{name}"):
