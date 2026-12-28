@@ -1,6 +1,32 @@
 # Histórico de alterações
 
-## 0.1.0 (em desenvolvimento)
+## Não lançado
+
+### Novidades
+
+- Atualização pela interface, em Configurações > Atualizações: consulta, notas,
+  download retomável, instalação e volta à versão anterior se a nova não abrir.
+- Canais Estável e Beta, versão ignorada, adiamento e instalação ao encerrar.
+- `rustclipper update` na linha de comando.
+- AppImage, com o GStreamer incluído.
+- Página Sobre com versão, commit e tipo de instalação.
+
+### Segurança
+
+- Só são aceitas atualizações assinadas pelo projeto e baixadas do repositório oficial.
+- A conferência é refeita como administrador antes de instalar um pacote no Linux.
+
+### Alterações
+
+- Uma atualização espera gravações, salvamentos e exportações, e religa o replay.
+- Nomes de todos os pacotes padronizados com a versão.
+- O instalador do Windows remove as bibliotecas da versão anterior.
+
+### Instalação
+
+- Quem usa a 0.1.0 precisa instalar esta versão à mão. As próximas chegam pela interface.
+
+## 0.1.0 (2026-12-27)
 
 Primeira versão.
 
