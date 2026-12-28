@@ -239,7 +239,11 @@ impl Swap {
             }
             Kind::Portable => {
                 let (new, old) = (self.staging.join("new"), self.staging.join("old"));
-                for name in self.owned() {
+                // O executável sai primeiro e entra por último: enquanto ele
+                // não existe, ninguém abre o programa pela metade.
+                let mut leaving = self.owned();
+                leaving.sort_by_key(|n| !is_program(n));
+                for name in leaving {
                     move_retrying(&self.target.join(&name), &old.join(&name))?;
                     self.moved.push(name);
                 }
@@ -247,9 +251,7 @@ impl Swap {
                     .flatten()
                     .filter_map(|e| e.file_name().into_string().ok())
                     .collect();
-                // O executável por último: enquanto ele não existe, ninguém
-                // abre o programa pela metade.
-                names.sort_by_key(|n| n.eq_ignore_ascii_case("RustClipper.exe"));
+                names.sort_by_key(|n| is_program(n));
                 for name in names {
                     let to = self.target.join(&name);
                     if to.exists() {
@@ -302,12 +304,23 @@ impl Swap {
             }
             _ if self.placed.is_empty() => {}
             _ => {
-                for name in self.owned() {
-                    remove(&self.target.join(name))?;
+                // O Windows não apaga um arquivo em uso, mas deixa movê-lo.
+                let old = self.staging.join("old");
+                std::fs::create_dir_all(&old)?;
+                let mut leaving = self.owned();
+                leaving.sort_by_key(|n| !is_program(n));
+                for name in leaving {
+                    move_retrying(&self.target.join(&name), &old.join(&name))?;
                 }
-                for e in std::fs::read_dir(&self.copy)?.flatten() {
-                    copy_tree(&e.path(), &self.target.join(e.file_name()))?;
+                let mut back: Vec<String> = std::fs::read_dir(&self.copy)?
+                    .flatten()
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .collect();
+                back.sort_by_key(|n| is_program(n));
+                for name in back {
+                    copy_tree(&self.copy.join(&name), &self.target.join(&name))?;
                 }
+                let _ = std::fs::remove_file(self.target.join("RustClipper.exe.old"));
                 registered_version(from);
             }
         }
@@ -321,8 +334,8 @@ impl Swap {
     }
 }
 
-fn remove(p: &Path) -> std::io::Result<()> {
-    if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }
+fn is_program(name: &str) -> bool {
+    name.eq_ignore_ascii_case("RustClipper.exe")
 }
 
 /// No Windows, o antivírus ou um processo que acabou de fechar ainda pode

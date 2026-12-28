@@ -108,8 +108,14 @@ try {
     Write-Host '== atualizar'
     $null = Rc @('update', 'check'); $null = WaitFor 'oferta' { param($s) $s.updates.phase -eq 'UpdateAvailable' }
     $null = Rc @('update', 'download'); $null = WaitFor 'pronta' { param($s) $s.updates.phase -eq 'ReadyToInstall' }
+    # Quem abre o programa bem na hora da troca não pode impedi-la.
+    $opener = Start-Job -ArgumentList $exe {
+        param($exe)
+        while ($true) { try { & $exe --version | Out-Null } catch {}; Start-Sleep -Milliseconds 20 }
+    }
     $null = Rc @('update', 'install')
     $null = WaitFor 'versão nova' { param($s) $s.version -eq '1.0.0-test.2' -and $s.updates.phase -eq 'Completed' } 240
+    Stop-Job $opener
     if (-not ((Rc '--version') -match '1\.0\.0-test\.2')) { throw 'versão depois da atualização' }
     if ((Get-Item $exe).VersionInfo.ProductVersion -notmatch '^1\.0\.0') { throw 'propriedades do executável' }
     if (-not (Select-String -Quiet 'seconds = 42' (Join-Path $env:RUSTCLIPPER_HOME 'config/settings.toml'))) { throw 'configurações perdidas' }
@@ -130,6 +136,7 @@ try {
     $null = Rc @('update', 'check'); $null = WaitFor 'atualizado' { param($s) $s.updates.phase -eq 'UpToDate' }
     $ok = $true
 } finally {
+    if ($opener) { Remove-Job -Force $opener }
     if (Test-Path $exe) { try { $null = Rc 'quit' -Try } catch { Write-Warning $_ } }
     if (-not $server.HasExited) { $server.Kill() }
     if (-not $ok) {

@@ -37,23 +37,33 @@ LangString NEED64 ${LANG_ENGLISH} "RustClipper needs 64-bit Windows."
 LangString BUSY ${LANG_PORTUGUESEBR} "O RustClipper ainda está em uso. Feche-o e tente de novo."
 LangString BUSY ${LANG_ENGLISH} "RustClipper is still in use. Close it and try again."
 
-; Pede para a versão em uso encerrar (finalizando a gravação) e espera o
-; arquivo ser liberado.
+; Pede para a versão em uso encerrar (finalizando a gravação), tira o
+; executável do nome conhecido, para ninguém abrir o programa durante a troca,
+; e espera o último processo terminar.
 !macro CloseRunning
     ${If} ${FileExists} "$INSTDIR\RustClipper.exe"
         nsExec::Exec '"$INSTDIR\RustClipper.exe" quit'
         Pop $0
         StrCpy $1 0
         ${Do}
-            ClearErrors
-            FileOpen $0 "$INSTDIR\RustClipper.exe" a
-            ${IfNot} ${Errors}
-                FileClose $0
-                ${ExitDo}
+            ${If} ${FileExists} "$INSTDIR\RustClipper.exe"
+                Delete "$INSTDIR\RustClipper.exe.old"
+                Rename "$INSTDIR\RustClipper.exe" "$INSTDIR\RustClipper.exe.old"
+            ${EndIf}
+            ${IfNot} ${FileExists} "$INSTDIR\RustClipper.exe"
+                ClearErrors
+                FileOpen $0 "$INSTDIR\RustClipper.exe.old" a
+                ${IfNot} ${Errors}
+                    FileClose $0
+                    ${ExitDo}
+                ${EndIf}
             ${EndIf}
             Sleep 500
             IntOp $1 $1 + 1
             ${If} $1 > 40
+                ${IfNot} ${FileExists} "$INSTDIR\RustClipper.exe"
+                    Rename "$INSTDIR\RustClipper.exe.old" "$INSTDIR\RustClipper.exe"
+                ${EndIf}
                 MessageBox MB_OK|MB_ICONEXCLAMATION "$(BUSY)" /SD IDOK
                 Abort
             ${EndIf}
@@ -78,7 +88,16 @@ Section "RustClipper"
     Delete "$INSTDIR\LICENSE.txt"
     Delete "$INSTDIR\DEPENDENCIAS.txt"
     SetOutPath "$INSTDIR"
-    File /r "${STAGE}\*"
+    ; Sem esta conferência, a instalação silenciosa ignoraria um arquivo em uso
+    ; e deixaria versões misturadas.
+    ClearErrors
+    File /r /x RustClipper.exe "${STAGE}\*"
+    File "${STAGE}\RustClipper.exe"
+    ${If} ${Errors}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(BUSY)" /SD IDOK
+        Abort
+    ${EndIf}
+    Delete "$INSTDIR\RustClipper.exe.old"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     CreateShortcut "$SMPROGRAMS\RustClipper.lnk" "$INSTDIR\RustClipper.exe"
     WriteRegStr HKCU "Software\RustClipper" "InstallDir" "$INSTDIR"
@@ -102,6 +121,7 @@ Section "Uninstall"
     Delete "$INSTDIR\*.dll"
     RMDir /r "$INSTDIR\licenses"
     Delete "$INSTDIR\RustClipper.exe"
+    Delete "$INSTDIR\RustClipper.exe.old"
     Delete "$INSTDIR\RustClipperUpdater.exe"
     Delete "$INSTDIR\distribution.json"
     Delete "$INSTDIR\Uninstall.exe"

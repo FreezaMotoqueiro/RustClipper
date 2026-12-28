@@ -28,7 +28,7 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.29", default-features = false }
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging",
     "Win32_System_Threading", "Win32_System_ProcessStatus", "Networking_Connectivity", "Win32_Devices_Display", "Win32_System_Console",
 ] }
@@ -36,5 +36,5 @@ winreg = "0.56"
 tauri-winrt-notification = "0.7"
 
 [dev-dependencies]
-ico = "0.5"
+ico = "0.6"
 tempfile.workspace = true
