@@ -1,7 +1,7 @@
 # Compila a partir do próprio repositório clonado:
 #   cd packaging/arch && makepkg -si
 pkgname=rustclipper
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc='Screen recorder with instant replay'
 arch=('x86_64')

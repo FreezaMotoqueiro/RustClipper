@@ -2,6 +2,8 @@
 
 ## Não lançado
 
+## 0.2.1 (2026-12-28)
+
 ### Novidades
 
 - Atualização pela interface, em Configurações > Atualizações: consulta, notas,

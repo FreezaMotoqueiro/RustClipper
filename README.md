@@ -34,7 +34,12 @@ GitHub, sem identificar você, e pode ser desligada.
 ## Downloads
 
 <!-- downloads: gerado por `cargo xtask set-version` -->
-> Os instaladores chegam na versão 0.2.1. As anteriores saíram só com o código-fonte.
+[![Baixar para Windows](docs/imagens/baixar-windows.svg)](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest/download/RustClipper-Setup.exe)
+[![Baixar para Linux](docs/imagens/baixar-linux.svg)](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest/download/RustClipper-x86_64.AppImage)
+[![Baixar para CachyOS e Arch Linux](docs/imagens/baixar-arch.svg)](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest/download/rustclipper-x86_64.pkg.tar.zst)
+
+Outras opções: [Ubuntu e Debian](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest/download/rustclipper_amd64.deb), [Fedora](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest/download/rustclipper-x86_64.rpm), [Windows portátil](https://github.com/FreezaMotoqueiro/RustClipper/releases/latest/download/RustClipper-Windows-Portable.zip) e
+[todas as versões](https://github.com/FreezaMotoqueiro/RustClipper/releases).
 <!-- fim dos downloads -->
 
 | Seu sistema | O que baixar | Como instalar |
