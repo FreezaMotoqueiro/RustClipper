@@ -9,6 +9,7 @@ use crate::encoders::{Encoder, Family, configure, parser, raw_format, va_postpro
 use crate::gstutil::{self, Owned, child, describe_error, even, launch};
 use crate::meter::Meters;
 use crate::preview::TapPoint;
+use crate::screenshot::ShotPoint;
 use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
@@ -139,10 +140,10 @@ impl Source {
         Ok(())
     }
 
-    fn is_windows(&self) -> bool {
+    pub(crate) fn is_windows(&self) -> bool {
         matches!(self, Self::WinMonitor { .. } | Self::WinWindow { .. })
     }
-    fn is_pipewire(&self) -> bool {
+    pub(crate) fn is_pipewire(&self) -> bool {
         #[cfg(unix)]
         return matches!(self, Self::PipeWire { .. });
         #[cfg(not(unix))]
@@ -304,6 +305,8 @@ pub struct Capture {
     pub meters: Meters,
     /// De onde a prévia copia os frames.
     pub tap: TapPoint,
+    /// De onde uma captura de tela copia um frame.
+    pub shot: ShotPoint,
     pub path: String,
     pub backend: String,
     pub width: u32,
@@ -584,6 +587,7 @@ impl Capture {
         }
 
         let tap = TapPoint::new(&pipeline, &enc, (width, height), va_postproc(&spec.encoder.id), lag)?;
+        let shot = ShotPoint::new(&pipeline, spec.crop)?;
         let mut sources = plan.map(|a| Sources::new(&pipeline, a.clone())).transpose()?;
         let meters = sources.as_ref().map(|s| s.meters.clone()).unwrap_or_default();
         if pipeline.set_state(gst::State::Playing).is_err() {
@@ -605,6 +609,7 @@ impl Capture {
             counters,
             meters,
             tap,
+            shot,
             path: path.label.into(),
             backend,
             width,

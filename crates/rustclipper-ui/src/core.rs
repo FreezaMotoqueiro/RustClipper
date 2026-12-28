@@ -528,12 +528,12 @@ impl Core {
                                 theme::glyph(ui, mark, 16.0, color);
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 2.0;
-                                    let (title, body) = t.text.split_once('\n').unwrap_or(("", &t.text));
-                                    if !title.is_empty() {
-                                        let title = theme::bold(title, theme::size::BODY);
-                                        ui.add(Label::new(title).selectable(false));
+                                    let (title, body) = t.text.split_once('\n').unwrap_or((&t.text, ""));
+                                    let title = theme::bold(title, theme::size::BODY);
+                                    ui.add(Label::new(title).wrap().selectable(false));
+                                    if !body.is_empty() {
+                                        ui.add(Label::new(body).wrap().selectable(false));
                                     }
-                                    ui.add(Label::new(body).wrap().selectable(false));
                                 });
                             });
                             if let Some(p) = &t.path {

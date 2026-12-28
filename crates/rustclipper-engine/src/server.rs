@@ -103,7 +103,9 @@ fn serve(mut s: interprocess::local_socket::Stream, tx: Sender<Msg>, shared: Arc
         let reply = match cmd {
             // Consultas respondem na hora, mesmo que o motor esteja ocupado
             // iniciando uma captura.
-            Command::Status { gui, busy } => Reply::Status(Box::new(shared.status(gui, busy))),
+            Command::Status { gui, busy, hidden } => {
+                Reply::Status(Box::new(shared.status(gui, busy, hidden)))
+            }
             Command::Preview { want, output, seen } => match shared.monitor.picture(want, output, seen) {
                 Some(p) => {
                     let head = Reply::Preview { width: p.width, height: p.height, seq: p.seq };

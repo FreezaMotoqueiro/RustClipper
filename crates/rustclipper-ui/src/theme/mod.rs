@@ -79,8 +79,8 @@ pub fn bold_font(size: f32) -> FontId {
 pub fn apply(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
     for (name, data) in [
-        ("inter", &include_bytes!("../../assets/Inter-Regular.otf")[..]),
-        ("inter-semibold", &include_bytes!("../../assets/Inter-SemiBold.otf")[..]),
+        ("inter", rustclipper_platform::overlay::INTER_REGULAR),
+        ("inter-semibold", rustclipper_platform::overlay::INTER_SEMIBOLD),
     ] {
         fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(data)));
     }

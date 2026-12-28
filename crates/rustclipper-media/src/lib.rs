@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod capture;
+pub mod chime;
 pub mod encoders;
 pub mod export;
 pub mod frames;

@@ -8,6 +8,7 @@ mod hotkey_field;
 mod markdown;
 mod nav;
 mod pages;
+mod region;
 mod theme;
 mod thumbs;
 #[cfg(test)]
@@ -24,6 +25,8 @@ use rustclipper_engine::protocol::{Command, Phase};
 use rustclipper_engine::updater::Request;
 use rustclipper_platform::icon;
 use std::sync::atomic::Ordering::Relaxed;
+
+pub use region::run as select_region;
 
 /// Abre a janela; se já houver uma, apenas a traz para a frente.
 pub fn run(dirs: AppDirs, page: Option<String>) -> Result<()> {
@@ -71,6 +74,8 @@ impl eframe::App for App {
         self.core.receive(ctx);
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         self.core.backend.relaxed.store(!focused, Relaxed);
+        let hidden = ctx.input(|i| i.viewport().minimized == Some(true));
+        self.core.backend.hidden.store(hidden, Relaxed);
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {

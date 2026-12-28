@@ -104,14 +104,141 @@ pub fn show(ui: &mut Ui, core: &mut Core) {
         }
         Category::Notifications => {
             theme::header(ui, tr("settings.notifications"), subtitle);
-            theme::card(ui, "", |ui| {
-                let n = &mut core.settings.notifications;
-                theme::toggle_row(ui, tr("notify.enabled"), "", &mut n.enabled);
-                theme::toggle_row(ui, tr("notify.games"), "", &mut n.during_games);
-                theme::toggle_row(ui, tr("notify.sound"), "", &mut n.sound);
-            });
+            notifications(ui, core);
         }
     }
+}
+
+fn notifications(ui: &mut Ui, core: &mut Core) {
+    let monitors: Vec<(String, String)> = core.monitors.iter().map(|m| (m.id.clone(), m.label())).collect();
+    let blocked = core.status.overlay_error.clone();
+    let free = core.status.overlay_hidden;
+    let n = &mut core.settings.notifications;
+    let own = blocked.is_none() && matches!(n.method, NotifyMethod::Auto | NotifyMethod::Overlay);
+    theme::card(ui, tr("notify.when"), |ui| {
+        theme::toggle_row(ui, tr("notify.enabled"), "", &mut n.enabled);
+        ui.add_enabled_ui(n.enabled, |ui| {
+            theme::toggle_row(ui, tr("notify.games"), "", &mut n.during_games);
+            theme::toggle_row(ui, tr("notify.recordings"), "", &mut n.during_recordings);
+            theme::toggle_row(ui, tr("notify.minimized"), "", &mut n.when_minimized);
+        });
+    });
+    let mut test = false;
+    ui.add_enabled_ui(n.enabled, |ui| {
+        theme::card(ui, tr("notify.show"), |ui| {
+            ui.spacing_mut().combo_width = 220.0;
+            let hint = match (&blocked, n.method) {
+                (Some(_), NotifyMethod::Auto | NotifyMethod::Overlay) => tr("notify.no_overlay"),
+                (_, NotifyMethod::System) => tr("notify.system_hint"),
+                _ => "",
+            };
+            theme::row(ui, tr("notify.method"), hint, |ui| {
+                theme::combo(ui, "notify-method", &mut n.method, NotifyMethod::ALL, |m| {
+                    name("notify_method", m)
+                })
+            });
+            if own {
+                theme::row(ui, tr("notify.corner"), "", |ui| {
+                    theme::combo(ui, "notify-corner", &mut n.corner, Corner::ALL, |c| name("corner", c))
+                });
+                theme::row(ui, tr("notify.screen"), "", |ui| {
+                    theme::combo(ui, "notify-screen", &mut n.screen, NotifyScreen::ALL, |s| {
+                        name("notify_screen", s)
+                    })
+                });
+                if n.screen == NotifyScreen::Specific {
+                    let mut all: Vec<_> = monitors.iter().map(|m| Some(m.0.clone())).collect();
+                    if n.screen_id.is_none() || !all.contains(&n.screen_id) {
+                        all.push(n.screen_id.clone());
+                    }
+                    theme::row(ui, tr("notify.which"), "", |ui| {
+                        theme::combo(ui, "notify-which", &mut n.screen_id, &all, |id| {
+                            let id = id.clone().unwrap_or_default();
+                            monitors.iter().find(|m| m.0 == id).map_or(id, |m| m.1.clone())
+                        })
+                    });
+                }
+                theme::row(ui, tr("notify.seconds"), "", |ui| {
+                    ui.add(
+                        DragValue::new(&mut n.seconds)
+                            .range(1.0..=15.0)
+                            .speed(0.1)
+                            .max_decimals(1)
+                            .suffix(" s"),
+                    )
+                });
+                theme::row(ui, tr("notify.opacity"), "", |ui| {
+                    ui.add(DragValue::new(&mut n.opacity).range(40..=100).suffix(" %"))
+                });
+            }
+            if n.method != NotifyMethod::Internal {
+                theme::toggle_row(ui, tr("notify.names"), "", &mut n.hide_names);
+                let hint = tr(if own && free { "notify.guard_free" } else { "notify.guard_hint" });
+                theme::row(ui, tr("notify.guard"), hint, |ui| {
+                    ui.add_enabled_ui(!(own && free), |ui| {
+                        theme::combo(ui, "notify-guard", &mut n.guard, CaptureGuard::ALL, |g| {
+                            name("capture_guard", g)
+                        })
+                    })
+                });
+            }
+        });
+        theme::card(ui, "", |ui| {
+            theme::toggle_row(ui, tr("notify.sound"), "", &mut n.sound);
+            if n.sound || n.guard == CaptureGuard::SoundOnly {
+                theme::row(ui, tr("notify.volume"), "", |ui| {
+                    ui.add(DragValue::new(&mut n.volume).range(0..=100).suffix(" %"))
+                });
+            }
+        });
+        theme::card(ui, tr("notify.preview"), |ui| {
+            if own {
+                sketch(ui, n);
+            }
+            if ui.button(tr("notify.try")).clicked() {
+                test = true;
+            }
+        });
+    });
+    if test {
+        // O aviso usa o que está na tela agora, não o que foi salvo antes.
+        core.flush_settings();
+        core.backend.send(rustclipper_engine::protocol::Command::TestNotice);
+    }
+}
+
+/// Um aviso desenhado pelo mesmo código que o mostra na tela.
+fn sketch(ui: &mut Ui, n: &Notifications) {
+    use rustclipper_platform::overlay::{Card, Icon, Look, Tone, sketch};
+    let k = ui.ctx().pixels_per_point();
+    let id = Id::unique("notify-sketch");
+    let key = (n.opacity, k.to_bits(), tr("event.replay_saved").to_string());
+    let cached = ui.data(|d| d.get_temp::<((u32, u32, String), TextureHandle)>(id));
+    let texture = match cached.filter(|c| c.0 == key) {
+        Some(c) => c.1,
+        None => {
+            let card = Card {
+                icon: Icon::Replay,
+                tone: Tone::Success,
+                title: tr("event.replay_saved").into(),
+                body: tr("notify.sample").into(),
+                group: None,
+            };
+            let look = Look {
+                corner: Corner::TopRight,
+                seconds: n.seconds,
+                opacity: n.opacity as f32 / 100.0,
+                monitor: None,
+            };
+            let s = sketch(&card, &look, k as f64);
+            let image = ColorImage::from_rgba_premultiplied([s.width as usize, s.height as usize], &s.rgba);
+            let t = ui.ctx().load_texture("notify-sketch", image, TextureOptions::LINEAR);
+            ui.data_mut(|d| d.insert_temp(id, (key, t.clone())));
+            t
+        }
+    };
+    let size = texture.resolution_vec2() / k;
+    ui.add(Image::new((texture.id(), size)).alt_text(tr("notify.preview")));
 }
 
 fn appearance(ui: &mut Ui, core: &mut Core) {
