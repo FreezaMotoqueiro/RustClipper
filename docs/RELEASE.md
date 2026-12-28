@@ -1,7 +1,7 @@
 # Publicar uma versão
 
-Um comando prepara a versão. Enviar a tag faz o resto: o GitHub testa, compila,
-assina, confere e publica.
+Um botão no GitHub ou um comando prepara a versão. A tag faz o resto: o GitHub testa,
+compila, assina, confere e publica.
 
 ```sh
 cargo xtask release minor --publish
@@ -49,7 +49,14 @@ A tag `0.1.0`, criada à mão e sem o `v`, não inicia nada e pode continuar ali
 atualizador existe a partir da 0.2.0, que precisa ser instalada à mão por quem
 tiver a 0.1.0.
 
-## Publicar
+## Publicar pelo site
+
+Depois de descrever as mudanças em `## Não lançado`, no `CHANGELOG.md` da `main`,
+abra **Actions > Nova versão > Run workflow**, escolha `patch`, `minor` ou `major` e
+confirme. O commit, a tag e a publicação saem daí. Se a `main` ou as tags `v*`
+tiverem regras de proteção, libere o *GitHub Actions* nelas ou use o terminal.
+
+## Publicar pelo terminal
 
 1. Descreva as mudanças em `## Não lançado`, no `CHANGELOG.md`. Esse texto vira as
    notas da versão. Escreva só o que mudou de fato.
