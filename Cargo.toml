@@ -38,7 +38,7 @@ gst-pbutils = { package = "gstreamer-pbutils", version = "0.25", features = ["v1
 rusqlite = { version = "0.44", features = ["bundled"] }
 tempfile = "3"
 semver = { version = "1", features = ["serde"] }
-sha2 = "0.10"
+sha2 = "0.11"
 fs4 = "1.1"
 
 [profile.release]
