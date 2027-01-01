@@ -21,7 +21,7 @@ gst-app.workspace = true
 gst-video.workspace = true
 gst-pbutils.workspace = true
 gif = "0.14"
-color_quant = "1"
+color_quant = "2"
 
 [dev-dependencies]
 tempfile.workspace = true
